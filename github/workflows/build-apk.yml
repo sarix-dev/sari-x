@@ -1,0 +1,50 @@
+name: Build Sari X Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version:  22 
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution:  temurin 
+          java-version:  21 
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install npm dependencies & build web bundle
+        env:
+          VITE_API_BASE_URL: https://ais-pre-rff6aq6cleszkycmws2sgq-457090397147.europe-west2.run.app
+        run: |
+          npm install
+          npm run build
+          npx cap sync android
+
+      - name: Build Debug APK (signed with Android debug keystore)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Sari-X.apk
+
+      - name: Upload Sari-X.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sari-X-APK
+          path: android/Sari-X.apk
+          retention-days: 30
