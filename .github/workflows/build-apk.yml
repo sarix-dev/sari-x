@@ -1,4 +1,3 @@
-
 name: Build APK
 
 on:
@@ -33,12 +32,32 @@ jobs:
             npx cap sync android || true
           fi
 
-      - name: Ensure cordova.variables.gradle exists
+      - name: Fix capacitor-cordova-android-plugins
         run: |
           mkdir -p android/capacitor-cordova-android-plugins
           cat << 'EOF' > android/capacitor-cordova-android-plugins/cordova.variables.gradle
           ext {
             cordovaConfig = [:]
+          }
+          EOF
+          cat << 'EOF' > android/capacitor-cordova-android-plugins/build.gradle
+          apply plugin: 'com.android.library'
+
+          android {
+            namespace "capacitor.cordova.android.plugins"
+            compileSdk 35
+            defaultConfig {
+              minSdk 22
+              targetSdk 35
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+
+          dependencies {
+            implementation fileTree(dir: 'src/main/libs', include: ['*.jar'])
           }
           EOF
 
