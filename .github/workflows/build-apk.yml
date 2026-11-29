@@ -27,7 +27,7 @@ jobs:
       - name: Install and sync Capacitor
         run: |
           if [ -f "package.json" ]; then
-            npm install --no-audit --no-fund
+            npm install --legacy-peer-deps --no-audit --no-fund
             npx cap sync android || true
           fi
 
@@ -47,5 +47,3 @@ jobs:
         with:
           name: sari-x-apk
           path: "**/*.apk"
-
-
