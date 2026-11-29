@@ -1,0 +1,6 @@
+node_modules/
+.aistudio/
+dist/
+.env.local
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/

@@ -1,0 +1,6 @@
+{
+  "name": "ساري X - Sari X | Luxury Car Video Feed",
+  "description": "منصة ساري X للفيديوهات القصيرة وعشاق السيارات الفارهة وتجربة تيك توك التفاعلية بالكامل مع عدادات التفاعل وشعار مرسيدس الأيقوني.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
