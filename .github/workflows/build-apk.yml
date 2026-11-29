@@ -24,15 +24,21 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Install and sync Capacitor
+      - name: Build Debug APK
         run: |
           if [ -f "package.json" ]; then
             npm install --legacy-peer-deps --no-audit --no-fund
+            npm run build --if-present
             npx cap sync android || true
           fi
-
-      - name: Build Debug APK
-        run: |
+          mkdir -p android/capacitor-cordova-android-plugins
+          if [ ! -f "android/capacitor-cordova-android-plugins/cordova.variables.gradle" ]; then
+            cat <<  EOF  > android/capacitor-cordova-android-plugins/cordova.variables.gradle
+          ext {
+            cordovaConfig = [:]
+          }
+          EOF
+          fi
           if [ -f "android/gradlew" ]; then
             cd android && chmod +x gradlew && ./gradlew assembleDebug
           elif [ -f "gradlew" ]; then
