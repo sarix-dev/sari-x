@@ -33,38 +33,27 @@ jobs:
 
       - name: Prepare Android Capacitor files
         run: |
-          python3 - <<  EOF 
-          import os, re
-
-          files = [
-              "android/build.gradle",
-              "android/app/build.gradle",
-              "android/app/capacitor.build.gradle",
-              "android/settings.gradle",
-              "android/capacitor.settings.gradle",
-          ]
-
-          for path in files:
-              if not os.path.exists(path):
-                  continue
-              with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                  content = f.read()
-
-              # Remove blocks like flatDir { ... }
-              content = re.sub(r flatDir\s*\{[^{}]*\} ,   , content, flags=re.DOTALL)
-              # Remove lines referencing capacitor-cordova-android-plugins or cordova.variables.gradle
-              lines = []
-              for line in content.splitlines():
-                  if "capacitor-cordova-android-plugins" in line or "cordova.variables.gradle" in line:
-                      continue
-                  lines.append(line)
-
-              cleaned = "\n".join(lines)
-              # Clean up orphan closing braces left after removing blocks
-              cleaned = re.sub(r \n\s*\}\s*\n\s*\n ,  \n\n , cleaned)
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(cleaned + "\n")
-          EOF
+          node -e  
+          const fs = require("fs");
+          const files = [
+            "android/build.gradle",
+            "android/app/build.gradle",
+            "android/app/capacitor.build.gradle",
+            "android/settings.gradle",
+            "android/capacitor.settings.gradle"
+          ];
+          for (const f of files) {
+            if (!fs.existsSync(f)) continue;
+            let text = fs.readFileSync(f, "utf8");
+            text = text.replace(/flatDir\s*\{[\s\S]*?\}/g, "");
+            const lines = text.split(/\r?\n/).filter(line =>
+              !line.includes("capacitor-cordova-android-plugins") &&
+              !line.includes("cordova.variables.gradle") &&
+              !/^\s*\}\s*$/.test(line)
+            );
+            fs.writeFileSync(f, lines.join("\n") + "\n", "utf8");
+          }
+           
 
       - name: Build Debug APK
         run: |
