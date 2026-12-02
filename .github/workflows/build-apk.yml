@@ -33,7 +33,7 @@ jobs:
 
       - name: Prepare Android Capacitor files
         run: |
-          node -e  
+          cat <<  EOF  > /tmp/clean_gradle.js
           const fs = require("fs");
           const files = [
             "android/build.gradle",
@@ -46,14 +46,16 @@ jobs:
             if (!fs.existsSync(f)) continue;
             let text = fs.readFileSync(f, "utf8");
             text = text.replace(/flatDir\s*\{[\s\S]*?\}/g, "");
-            const lines = text.split(/\r?\n/).filter(line =>
-              !line.includes("capacitor-cordova-android-plugins") &&
-              !line.includes("cordova.variables.gradle") &&
-              !/^\s*\}\s*$/.test(line)
-            );
+            const lines = text.split(/\r?\n/).filter((line) => {
+              if (line.includes("capacitor-cordova-android-plugins")) return false;
+              if (line.includes("cordova.variables.gradle")) return false;
+              if (line.trim() === "}") return false;
+              return true;
+            });
             fs.writeFileSync(f, lines.join("\n") + "\n", "utf8");
           }
-           
+          EOF
+          node /tmp/clean_gradle.js
 
       - name: Build Debug APK
         run: |
@@ -71,3 +73,4 @@ jobs:
         with:
           name: sari-x-apk
           path: "**/*.apk"
+
