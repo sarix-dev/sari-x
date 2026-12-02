@@ -34,10 +34,10 @@ jobs:
       - name: Prepare Android Capacitor files
         run: |
           if [ -f "android/app/capacitor.build.gradle" ]; then
-            sed -i '/cordova\.variables\.gradle/d' android/app/capacitor.build.gradle
+            sed -i  /cordova\.variables\.gradle/d  android/app/capacitor.build.gradle
           fi
           mkdir -p android/capacitor-cordova-android-plugins
-          cat << 'EOF' > android/capacitor-cordova-android-plugins/cordova.variables.gradle
+          cat <<  EOF  > android/capacitor-cordova-android-plugins/cordova.variables.gradle
           ext {
             cordovaConfig = [:]
           }
@@ -59,3 +59,4 @@ jobs:
         with:
           name: sari-x-apk
           path: "**/*.apk"
+
