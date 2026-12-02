@@ -29,6 +29,9 @@ jobs:
           if [ -f "package.json" ]; then
             npm install --legacy-peer-deps --no-audit --no-fund || true
             npm run build --if-present || true
+            if ls capacitor.config.* 1> /dev/null 2>&1; then
+              npx cap sync android || npx cap copy android || true
+            fi
           fi
 
       - name: Prepare Android Capacitor files
@@ -45,8 +48,7 @@ jobs:
           for (const f of files) {
             if (!fs.existsSync(f)) continue;
             let text = fs.readFileSync(f, "utf8");
-            // Remove flatDir { ... } blocks cleanly without leaving stray braces
-            text = text.replace(/flatDir\s*\{[^{}]*\}/g, "");
+            text = text.replace(/flatDir\s*\{[\s\S]*?\}/g, "");
             const lines = text.split(/\r?\n/).filter((line) => {
               if (line.includes("capacitor-cordova-android-plugins")) return false;
               if (line.includes("cordova.variables.gradle")) return false;
@@ -54,7 +56,6 @@ jobs:
               return true;
             });
             let joined = lines.join("\n");
-            // Balance braces if an entire block like flatDir { ... } left an extra closing brace
             const openCount = (joined.match(/\{/g) || []).length;
             const closeCount = (joined.match(/\}/g) || []).length;
             if (closeCount > openCount) {
