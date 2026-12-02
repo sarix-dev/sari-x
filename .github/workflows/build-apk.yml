@@ -45,14 +45,30 @@ jobs:
           for (const f of files) {
             if (!fs.existsSync(f)) continue;
             let text = fs.readFileSync(f, "utf8");
-            text = text.replace(/flatDir\s*\{[\s\S]*?\}/g, "");
+            // Remove flatDir { ... } blocks cleanly without leaving stray braces
+            text = text.replace(/flatDir\s*\{[^{}]*\}/g, "");
             const lines = text.split(/\r?\n/).filter((line) => {
               if (line.includes("capacitor-cordova-android-plugins")) return false;
               if (line.includes("cordova.variables.gradle")) return false;
-              if (line.trim() === "}") return false;
+              if (/^\s*flatDir\b/.test(line)) return false;
               return true;
             });
-            fs.writeFileSync(f, lines.join("\n") + "\n", "utf8");
+            let joined = lines.join("\n");
+            // Balance braces if an entire block like flatDir { ... } left an extra closing brace
+            const openCount = (joined.match(/\{/g) || []).length;
+            const closeCount = (joined.match(/\}/g) || []).length;
+            if (closeCount > openCount) {
+              let diff = closeCount - openCount;
+              const rev = joined.split(/\r?\n/).reverse().filter((l) => {
+                if (diff > 0 && /^\s*\}\s*$/.test(l)) {
+                  diff--;
+                  return false;
+                }
+                return true;
+              });
+              joined = rev.reverse().join("\n");
+            }
+            fs.writeFileSync(f, joined + "\n", "utf8");
           }
           EOF
           node /tmp/clean_gradle.js
@@ -73,4 +89,3 @@ jobs:
         with:
           name: sari-x-apk
           path: "**/*.apk"
-
