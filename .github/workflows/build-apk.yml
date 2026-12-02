@@ -33,10 +33,11 @@ jobs:
 
       - name: Prepare Android Capacitor files
         run: |
-          for f in android/app/build.gradle android/app/capacitor.build.gradle android/settings.gradle android/capacitor.settings.gradle; do
+          for f in android/build.gradle android/app/build.gradle android/app/capacitor.build.gradle android/settings.gradle android/capacitor.settings.gradle; do
             if [ -f "$f" ]; then
               sed -i  /capacitor-cordova-android-plugins/d  "$f"
               sed -i  /cordova\.variables\.gradle/d  "$f"
+              sed -i  /flatDir/d  "$f"
             fi
           done
 
