@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -27,12 +28,13 @@ jobs:
         run: |
           if [ -f "package.json" ]; then
             npm install --legacy-peer-deps --no-audit --no-fund
-            npm run build --if-present || true
-            if ls capacitor.config.* 1> /dev/null 2>&1; then
-              npx cap sync android || npx cap copy android || true
-            fi
+            npm run build
+            test -f "dist/index.html"
           fi
-          test -d "node_modules/@capacitor/android/capacitor"
+          if [ -d "node_modules/@capacitor/android" ] && [ -d "android" ]; then
+            npx cap sync android
+            npx cap copy android
+          fi
 
       - name: Prepare Android Capacitor files
         run: |
@@ -47,19 +49,35 @@ jobs:
           ];
           for (const f of files) {
             if (!fs.existsSync(f)) continue;
-            let text = fs.readFileSync(f, "utf8");
-            text = text.replace(/flatDir\s*\{[\s\S]*?\}/g, "");
-            const lines = text.split(/\r?\n/).filter((line) => {
-              if (line.includes("capacitor-cordova-android-plugins")) return false;
-              if (line.includes("cordova.variables.gradle")) return false;
-              if (/^\s*flatDir\b/.test(line)) return false;
-              return true;
-            });
-            let joined = lines.join("\n");
+            let s = fs.readFileSync(f, "utf8");
+            s = s.replace(/\r\n/g, "\n");
+            s = s.replace(/^\s*\/\/.*$/gm, "");
+            s = s.replace(/\/\*[\s\S]*?\*\//g, "");
+            s = s.replace(/^\s*apply\s+from:\s*[ "]\.\.\/capacitor\.build\.gradle[ "]\s*$/gm, "");
+            s = s.replace(/^\s*implementation\s+project\([ "]:capacitor-.*[ "]\)\s*$/gm, "");
+            const lines = s.split("\n");
+            const out = [];
+            let depth = 0;
+            for (const line of lines) {
+              const opens = (line.match(/\{/g) || []).length;
+              const closes = (line.match(/\}/g) || []).length;
+              if (depth > 0) {
+                depth += opens - closes;
+                if (depth < 0) depth = 0;
+                continue;
+              }
+              if (/^\s*(dependencies|android)\s*\{/.test(line)) {
+                depth = opens - closes;
+                if (depth < 0) depth = 0;
+                continue;
+              }
+              out.push(line);
+            }
+            let joined = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
             const openCount = (joined.match(/\{/g) || []).length;
             const closeCount = (joined.match(/\}/g) || []).length;
-            if (openCount < closeCount) {
-              let diff = closeCount - openCount;
+            if (openCount > closeCount) {
+              let diff = openCount - closeCount;
               const rev = joined.split(/\r?\n/).reverse().filter((l) => {
                 if (diff > 0 && /^\s*\}\s*$/.test(l)) {
                   diff--;
