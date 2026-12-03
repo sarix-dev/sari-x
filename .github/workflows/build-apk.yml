@@ -1,7 +1,6 @@
 name: Build APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
@@ -27,16 +26,17 @@ jobs:
       - name: Install and build web assets
         run: |
           if [ -f "package.json" ]; then
-            npm install --legacy-peer-deps --no-audit --no-fund || true
+            npm install --legacy-peer-deps --no-audit --no-fund
             npm run build --if-present || true
             if ls capacitor.config.* 1> /dev/null 2>&1; then
               npx cap sync android || npx cap copy android || true
             fi
           fi
+          test -d "node_modules/@capacitor/android/capacitor"
 
       - name: Prepare Android Capacitor files
         run: |
-          cat <<  EOF  > /tmp/clean_gradle.js
+          cat <<  CLEAN_EOF  > /tmp/clean_gradle.js
           const fs = require("fs");
           const files = [
             "android/build.gradle",
@@ -58,7 +58,7 @@ jobs:
             let joined = lines.join("\n");
             const openCount = (joined.match(/\{/g) || []).length;
             const closeCount = (joined.match(/\}/g) || []).length;
-            if (closeCount > openCount) {
+            if (openCount < closeCount) {
               let diff = closeCount - openCount;
               const rev = joined.split(/\r?\n/).reverse().filter((l) => {
                 if (diff > 0 && /^\s*\}\s*$/.test(l)) {
@@ -71,7 +71,7 @@ jobs:
             }
             fs.writeFileSync(f, joined + "\n", "utf8");
           }
-          EOF
+          CLEAN_EOF
           node /tmp/clean_gradle.js
 
       - name: Build Debug APK
