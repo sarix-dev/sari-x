@@ -27,7 +27,7 @@ jobs:
 
       - name: Install and build web assets
         run: |
-          npm ci || npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Prepare Android Capacitor files
