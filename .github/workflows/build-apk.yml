@@ -38,7 +38,6 @@ jobs:
 
       - name: Prepare Android Capacitor files
         run: |
-          cat <<  CLEAN_EOF  > /tmp/clean_gradle.js
           const fs = require("fs");
           const files = [
             "android/build.gradle",
@@ -90,7 +89,6 @@ jobs:
             fs.writeFileSync(f, joined + "\n", "utf8");
           }
           CLEAN_EOF
-          node /tmp/clean_gradle.js
 
       - name: Build Debug APK
         run: |
