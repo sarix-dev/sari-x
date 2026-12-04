@@ -36,59 +36,7 @@ jobs:
             npx cap copy android
           fi
 
-      - name: Prepare Android Capacitor files
-        run: |
-          const fs = require("fs");
-          const files = [
-            "android/build.gradle",
-            "android/app/build.gradle",
-            "android/app/capacitor.build.gradle",
-            "android/settings.gradle",
-            "android/capacitor.settings.gradle"
-          ];
-          for (const f of files) {
-            if (!fs.existsSync(f)) continue;
-            let s = fs.readFileSync(f, "utf8");
-            s = s.replace(/\r\n/g, "\n");
-            s = s.replace(/^\s*\/\/.*$/gm, "");
-            s = s.replace(/\/\*[\s\S]*?\*\//g, "");
-            s = s.replace(/^\s*apply\s+from:\s*[ "]\.\.\/capacitor\.build\.gradle[ "]\s*$/gm, "");
-            s = s.replace(/^\s*implementation\s+project\([ "]:capacitor-.*[ "]\)\s*$/gm, "");
-            const lines = s.split("\n");
-            const out = [];
-            let depth = 0;
-            for (const line of lines) {
-              const opens = (line.match(/\{/g) || []).length;
-              const closes = (line.match(/\}/g) || []).length;
-              if (depth > 0) {
-                depth += opens - closes;
-                if (depth < 0) depth = 0;
-                continue;
-              }
-              if (/^\s*(dependencies|android)\s*\{/.test(line)) {
-                depth = opens - closes;
-                if (depth < 0) depth = 0;
-                continue;
-              }
-              out.push(line);
-            }
-            let joined = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-            const openCount = (joined.match(/\{/g) || []).length;
-            const closeCount = (joined.match(/\}/g) || []).length;
-            if (openCount > closeCount) {
-              let diff = openCount - closeCount;
-              const rev = joined.split(/\r?\n/).reverse().filter((l) => {
-                if (diff > 0 && /^\s*\}\s*$/.test(l)) {
-                  diff--;
-                  return false;
-                }
-                return true;
-              });
-              joined = rev.reverse().join("\n");
-            }
-            fs.writeFileSync(f, joined + "\n", "utf8");
-          }
-          CLEAN_EOF
+      undefined
 
       - name: Build Debug APK
         run: |
