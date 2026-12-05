@@ -48,7 +48,6 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
 try {
   const p = registerSariServiceWorker();
    if (p && typeof (p as Promise<unknown>).catch === 'function') {
-    (p z // placeholder);
   }
 } catch {}
 
