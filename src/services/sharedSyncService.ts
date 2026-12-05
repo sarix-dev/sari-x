@@ -150,6 +150,18 @@ function sanitizePostForTransport(post: VideoPost, uploadedMediaPath?: string | 
   };
 }
 
+const __SYNC_COOLDOWN_MS__ = 60000;
+function __getSyncCooldownUntil__(): number {
+  const w = typeof window !==  undefined  ? (window as any) : null;
+  return w && typeof w.__SARI_SYNC_COOLDOWN_UNTIL__ ===  number  ? w.__SARI_SYNC_COOLDOWN_UNTIL__ : 0;
+}
+function __tripSyncCooldown__(): void {
+  const w = typeof window !==  undefined  ? (window as any) : null;
+  if (w) w.__SARI_SYNC_COOLDOWN_UNTIL__ = Date.now() + __SYNC_COOLDOWN_MS__;
+}
+function __isSyncCoolingDown__(): boolean {
+  return Date.now() < __getSyncCooldownUntil__();
+}
 export async function fetchSharedFeed(): Promise<SharedFeedSnapshot | null> {
   try {
     const res = await fetch(apiUrl('/api/sync/feed'), { cache: 'no-store' });

@@ -1,3 +1,5 @@
+import { AuthPortalModal, readAuthSession, AuthSessionUser } from './components/AuthPortalModal';
+import { App as CapApp } from '@capacitor/app';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -109,6 +111,58 @@ export default function App() {
   });
 
   const [ownerConfig, setOwnerConfig] = useState<OwnerQuickConfig>(() => readOwnerQuickConfig());
+
+  const [isAuthPortalOpen, setIsAuthPortalOpen] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSessionUser | null>(() => readAuthSession());
+  useEffect(() => {
+    const w = typeof window !==  undefined  ? (window as any) : null;
+    if (w) w.__SARI_TYPING_GUARD__ = true;
+    const onCompStart = (e: Event) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName ===  INPUT  || el.tagName ===  TEXTAREA )) {
+        el.setAttribute( data-composing ,  1 );
+      }
+    };
+    const onCompEnd = (e: Event) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName ===  INPUT  || el.tagName ===  TEXTAREA )) {
+        el.removeAttribute( data-composing );
+      }
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName ===  INPUT  || el.tagName ===  TEXTAREA ) && !el.getAttribute( dir )) {
+        el.setAttribute( dir ,  auto );
+      }
+    };
+    document.addEventListener( compositionstart , onCompStart, true);
+    document.addEventListener( compositionend , onCompEnd, true);
+    document.addEventListener( focusin , onFocusIn, true);
+    return () => {
+      document.removeEventListener( compositionstart , onCompStart, true);
+      document.removeEventListener( compositionend , onCompEnd, true);
+      document.removeEventListener( focusin , onFocusIn, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    let sub: any;
+    CapApp.addListener( backButton , function () {
+      if (isShareOpen) { setIsShareOpen(false); return; }
+      if (isCommentsOpen) { setIsCommentsOpen(false); return; }
+      if (isSearchOpen) { setIsSearchOpen(false); return; }
+      if (isCreateOpen) { setIsCreateOpen(false); return; }
+      if (isSettingsOpen) { setIsSettingsOpen(false); return; }
+      if (isMonetizationOpen) { setIsMonetizationOpen(false); return; }
+      if (isLiveStreamOpen) { setIsLiveStreamOpen(false); return; }
+      if (isSponsorsPortalOpen) { setIsSponsorsPortalOpen(false); return; }
+      if (isAiTelemetryModalOpen) { setIsAiTelemetryModalOpen(false); return; }
+      if (viewingCreatorProfile) { setViewingCreatorProfile(null); return; }
+      if (activeTab !==  home ) { setActiveTab( home ); return; }
+      CapApp.exitApp();
+    }).then(function (h) { sub = h; }).catch(function () {});
+    return function () { if (sub && sub.remove) sub.remove(); };
+  }, [isShareOpen, isCommentsOpen, isSearchOpen, isCreateOpen, isSettingsOpen, isMonetizationOpen, isLiveStreamOpen, isSponsorsPortalOpen, isAiTelemetryModalOpen, viewingCreatorProfile, activeTab]);
 
   useEffect(() => {
     const syncOwner = () => setOwnerConfig(readOwnerQuickConfig());
@@ -1879,7 +1933,16 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
           </div>
         </div>
       )}
-    </div>
+          <AuthPortalModal
+        isOpen={isAuthPortalOpen}
+        onClose={() => setIsAuthPortalOpen(false)}
+        currentIdentifier={authSession?.identifier || ''}
+        onSuccess={(session) => {
+          setAuthSession(session);
+          setIsAuthPortalOpen(false);
+        }}
+      />
+</div>
   );
 }
 

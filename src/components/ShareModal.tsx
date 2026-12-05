@@ -1,3 +1,4 @@
+import { Share } from '@capacitor/share';
 import React, { useEffect, useState } from 'react';
 import { SariPostVisibilityId, VideoPost } from '../types.ts';
 import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
@@ -162,7 +163,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const handleCopyLink = () => {
     audioService.playClickSound();
-    const shareUrl = `${window.location.origin}/#sari-video-${video.id}`;
+    const shareUrl = window.location.origin + "/#sari-video-" + video.id;
     if (navigator.clipboard) {
       navigator.clipboard.writeText(shareUrl).catch(() => {});
     }
@@ -172,31 +173,34 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const handleDirectPlatformShare = (platformName: string, textBody: string) => {
-    const shareUrl = `${window.location.origin}/#sari-video-${video.id}`;
+  const handleDirectPlatformShare = async (platformName: string, textBody: string) => {
+    const shareUrl = window.location.origin + "/#sari-video-" + video.id;
+    const fullText = (textBody +     + shareUrl).trim();
+    try {
+      await Share.share({
+        title:  Sari-X |   + displayTitle,
+        text: textBody,
+        url: shareUrl,
+        dialogTitle: platformName,
+      });
+      onShareCompleted();
+      return;
+    } catch {}
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      navigator
-        .share({
-          title: `ساري X | ${displayTitle}`,
-          text: textBody,
-          url: shareUrl,
-        })
-        .then(() => {
-          showToast(`تمت المشاركة عبر ${platformName} بنجاح ✓`);
-          onShareCompleted();
-        })
+      navigator.share({ title:  Sari-X |   + displayTitle, text: textBody, url: shareUrl })
+        .then(() => onShareCompleted())
         .catch(() => {
-          navigator.clipboard?.writeText(`${textBody} ${shareUrl}`).catch(() => {});
-          showToast(`تم نسخ رسالة المشاركة الخاصة بـ ${platformName} 🔗`);
+          if (navigator.clipboard) navigator.clipboard.writeText(fullText).catch(function(){});
+          setCopied(true);
           onShareCompleted();
+          setTimeout(function(){ setCopied(false); }, 2500);
         });
       return;
     }
-    navigator.clipboard?.writeText(`${textBody} ${shareUrl}`).catch(() => {});
+    if (navigator.clipboard) navigator.clipboard.writeText(fullText).catch(function(){});
     setCopied(true);
-    showToast(`تم نسخ رابط ومنشور ${platformName} بنجاح 🔗`);
     onShareCompleted();
-    setTimeout(() => setCopied(false), 2500);
+    setTimeout(function(){ setCopied(false); }, 2500);
   };
 
   const handleStartDownload = () => {
