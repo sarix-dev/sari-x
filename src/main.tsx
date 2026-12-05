@@ -8,9 +8,9 @@ function showFatalError(title: string, detail: string) {
   const root = document.getElementById( root );
   if (root) {
     root.innerHTML =
-       <div style="padding:16px;color:#fff;background:#18181b;font-family:monospace;white-space:pre-wrap;direction:ltr;text-align:left;min-height:100vh">  +
-       <h3 style="color:#f87171;margin:0 0 8px 0">  + title +  </h3>  +
-       <div style="font-size:12px;line-height:1.5;color:#e4e4e7">  + detail +  </div>  +
+       <div style=padding:16px;color:#fff;background:#18181b;font-family:monospace;white-space:pre-wrap;direction:ltr;text-align:left;min-height:100vh>  +
+       <h3 style=color:#f87171;margin:0;margin-bottom:8px>  + title +  </h3>  +
+       <div style=font-size:12px;line-height:1.5;color:#e4e4e7>  + detail +  </div>  +
        </div> ;
   }
 }
@@ -69,3 +69,4 @@ try {
   const err = e as Error;
   showFatalError( Mount Error , (err && err.stack) || String(e));
 }
+
