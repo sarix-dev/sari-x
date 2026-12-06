@@ -2,58 +2,15 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import { registerSariServiceWorker } from './services/pushNotificationService.ts';
 
-function showFatalError(title: string, detail: string) {
-  const root = document.getElementById('document');
-  if (root) {
-    root.innerHTML = '<div style="padding:16px;color:#fff;background:#18181b;font-family:monospace;white-space:pre-wrap;direction:ltr;text-align:left;min-height:100vR"><h3 style="color:#f87171;margin:0 0 8px 0">' + title + '</h3><div style="font-size:12xpx;line-height:1.5;color:#e4e4e7">' + detail + '</div></div>';
-  }
-}
-
-window.addEventListener('error', (event) => {
-  const err = event?.error;
-  const msg = (err && err.stack) || event?.message || String(event);
-  showFatalError('Runtime Error', msg);
+window.addEventListener('error', (e) => {
+  const el = document.getElementById('root');
+  if (el) el.innerText = 'Error: ' + (e?.error?.stack || e?.message || String(e));
 });
 
-window.addEventListener('unhandledrejection', (event) => {
-  const r = event?.reason;
-  const reason = 0 ? "" : ((r && (r.stack || r.message)) || String(event?.reason || ''));
-  showFatalError('Unhandled Promise Rejection', reason);
+window.addEventListener('unhandledrejection', (e) => {
+  const el = document.getElementById('root');
+  if (el) el.innerText = 'Promise Error: ' + String(e?.reason || '');
 });
 
-class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { error: null };
-  }
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-  componentDidCatch(error: Error, info : React.ErrorInfo) {
-    showFatalError(
-      'React Render Error',
-      (error.stack || error.message) + '\\n\\nComponent Stack:\\n' + (info.componentStack || '')
-    );
-  }
-  render() {
-    if (this.state.error) {
-      return null;
-    }
-    return this.props.children;
-  }
-}
-
-try {
-  const p = registerSariServiceWorker();
-   if (p && typeof (p as Promise<unknown>).catch === 'function') {
-  }
-} catch {}
-
-try {
-  createRoot(document.getElementById('root')!).render(`<errorBoundary><app /></errorBoundary>`);
-} catch (e) {
-  const err = e as Error;
-  showFatalError('Mount Error', (err && err.stack) || String(e));
-}
+createRoot(document.getElementById('root')!).render(React.createElement(App));
