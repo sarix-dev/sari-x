@@ -14,7 +14,7 @@ interface AuthPortalModalProps {
   currentIdentifier?: string;
 }
 
-export const AUTH_STORAGE_KEY =  sari_x_auth_session_v1 ;
+export const AUTH_STORAGE_KEY =  'sari_x_auth_session_v1' ;
 
 export function readAuthSession(): AuthSessionUser | null {
   try {
