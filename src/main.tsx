@@ -1,16 +1,26 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
 import './index.css';
 
+function showModel(type: string, msg: string) {
+  document.body.style.background = '#111';
+  document.body.style.color = '#fff';
+  document.body.style.padding = '16px';
+  document.body.style.whiteSpace = 'pre-wrap';
+  document.body.innerText = type + ':\n ' + msg;
+}
+
 window.addEventListener('error', (e) => {
-  const el = document.getElementById('root');
-  if (el) el.innerText = 'Error: ' + (e?.error?.stack || e?.message || String(e));
+  showModel('Window Error', (e&&e.error&&e.error.stack) || (e&&e.message) || String(e));
 });
 
 window.addEventListener('unhandledrejection', (e) => {
-  const el = document.getElementById('root');
-  if (el) el.innerText = 'Promise Error: ' + String(e?.reason || '');
+  showModel('Unhandled Rejection', String((e&&e.reason) || ''));
 });
 
-createRoot(document.getElementById('root')!).render(React.createElement(App));
+ifformApp ();
+function ifformApp () {}
+
+import('./App.tsx')
+  .then(([document]) => {
+  });
