@@ -1,26 +1,32 @@
-import React from 'react';
-import { createRoot } from 'react-dom/client';
-import './index.css';
+import React from  react ;
+import { createRoot } from  react-dom/client ;
+import  ./index.css ;
 
-function showModel(type: string, msg: string) {
-  document.body.style.background = '#111';
-  document.body.style.color = '#fff';
-  document.body.style.padding = '16px';
-  document.body.style.whiteSpace = 'pre-wrap';
-  document.body.innerText = type + ':\n ' + msg;
+function showErr(title: string, msg: string) {
+  const el = document.getElementById( root );
+  if (el) {
+    el.style.background =  #111 ;
+    el.style.color =  #fff ;
+    el.style.padding =  16px ;
+    el.style.whiteSpace =  pre-wrap ;
+    el.innerText = title +  :\n  + msg;
+  }
 }
 
-window.addEventListener('error', (e) => {
-  showModel('Window Error', (e&&e.error&&e.error.stack) || (e&&e.message) || String(e));
+window.addEventListener( error , (e) => {
+  const err = (e as ErrorEvent).error;
+  showErr( Window Error , (err && err.stack) || (e as ErrorEvent).message || String(e));
 });
 
-window.addEventListener('unhandledrejection', (e) => {
-  showModel('Unhandled Rejection', String((e&&e.reason) || ''));
+window.addEventListener( unhandledrejection , (e) => {
+  const reason = (e as PromiseRejectionEvent).reason;
+  showErr( Promise Error , (reason && (reason.stack || reason.message)) || String(reason ||   ));
 });
 
-ifformApp ();
-function ifformApp () {}
-
-import('./App.tsx')
-  .then(([document]) => {
+import( ./App.tsx )
+  .then((m) => {
+    createRoot(document.getElementById( root )!).render(React.createElement(m.default));
+  })
+  .catch((err) => {
+    showErr( App Load Error , (err && err.stack) || String(err));
   });
