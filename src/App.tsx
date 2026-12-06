@@ -147,7 +147,7 @@ export default function App() {
 
   useEffect(() => {
     let sub: any;
-    CapApp.addListener( backButton , function () {
+    CapApp.addListener('backButton', function () {
       if (isShareOpen) { setIsShareOpen(false); return; }
       if (isCommentsOpen) { setIsCommentsOpen(false); return; }
       if (isSearchOpen) { setIsSearchOpen(false); return; }
@@ -158,7 +158,7 @@ export default function App() {
       if (isSponsorsPortalOpen) { setIsSponsorsPortalOpen(false); return; }
       if (isAiTelemetryModalOpen) { setIsAiTelemetryModalOpen(false); return; }
       if (viewingCreatorProfile) { setViewingCreatorProfile(null); return; }
-      if (activeTab !==  home ) { setActiveTab( home ); return; }
+      if (activeTab !== 'home' ) { setActiveTab('home'); return; }
       CapApp.exitApp();
     }).then(function (h) { sub = h; }).catch(function () {});
     return function () { if (sub && sub.remove) sub.remove(); };
