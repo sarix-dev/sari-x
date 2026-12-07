@@ -119,29 +119,29 @@ export default function App() {
     if (w) w.__SARI_TYPING_GUARD__ = true;
     const onCompStart = (e: Event) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName ===  INPUT  || el.tagName ===  TEXTAREA )) {
-        el.setAttribute( data-composing ,  1 );
+      if (el && (el.tagName ===   'INPUT'   || el.tagName ===   'TEXTAREA'  )) {
+        el.setAttribute(  'data-composing'  ,  1 );
       }
     };
     const onCompEnd = (e: Event) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName ===  INPUT  || el.tagName ===  TEXTAREA )) {
-        el.removeAttribute( data-composing );
+      if (el && (el.tagName ===   'INPUT'   || el.tagName ===   'TEXTAREA'  )) {
+        el.removeAttribute(  'data-composing'  );
       }
     };
     const onFocusIn = (e: FocusEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName ===  INPUT  || el.tagName ===  TEXTAREA ) && !el.getAttribute( dir )) {
-        el.setAttribute( dir ,  auto );
+      if (el && (el.tagName ===   'INPUT'   || el.tagName ===   'TEXTAREA'  ) && !el.getAttribute(  'dir'  )) {
+        el.setAttribute(  'dir'  ,   'auto'  );
       }
     };
-    document.addEventListener( compositionstart , onCompStart, true);
-    document.addEventListener( compositionend , onCompEnd, true);
-    document.addEventListener( focusin , onFocusIn, true);
+    document.addEventListener(  'compositionstart'  , onCompStart, true);
+    document.addEventListener(  'compositionend'  , onCompEnd, true);
+    document.addEventListener(  'focusin'  , onFocusIn, true);
     return () => {
-      document.removeEventListener( compositionstart , onCompStart, true);
-      document.removeEventListener( compositionend , onCompEnd, true);
-      document.removeEventListener( focusin , onFocusIn, true);
+      document.removeEventListener(  'compositionstart'  , onCompStart, true);
+      document.removeEventListener(  'compositionend'  , onCompEnd, true);
+      document.removeEventListener(  'focusin'  , onFocusIn, true);
     };
   }, []);
 
@@ -1009,7 +1009,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't trigger if user is typing in an input
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+      if ([' 'INPUT' ', ' 'TEXTAREA' '].includes((e.target as HTMLElement).tagName)) {
         return;
       }
 
@@ -1118,7 +1118,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
               <span className="text-xs font-bold text-neutral-300 block mb-2.5">
                 مقاطع الفيديو المتوفرة ({videos.length})
               </span>
-              <div className="space-y-2 max-h-56 overflow-y-auto no-scrollbar">
+              <div className="space-y-2 max-h-56 overflow-y- 'auto'  no-scrollbar">
                 {videos.map((vid, idx) => {
                   const catMeta = getCategoryMeta(vid.category);
                   const isPartner = vid.isPartnerHub !== false;
@@ -1418,7 +1418,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
           {!isLiveStreamOpen && (
             <nav
               aria-label="التنقل السفلي"
-              className="min-h-16 pb-[env(safe-area-inset-bottom)] bg-neutral-950/95 backdrop-blur-xl border-t border-neutral-800/80 flex items-center justify-around px-2 relative z-40 pointer-events-auto shrink-0 shadow-[0_-8px_30px_rgba(0,0,0,0.65)]"
+              className="min-h-16 pb-[env(safe-area-inset-bottom)] bg-neutral-950/95 backdrop-blur-xl border-t border-neutral-800/80 flex items-center justify-around px-2 relative z-40 pointer-events- 'auto'  shrink-0 shadow-[0_-8px_30px_rgba(0,0,0,0.65)]"
             >
             {/* الرئيسية - أيقونة البوابة الهندسية */}
             <button
@@ -1863,7 +1863,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
 
             {isLoadingAiReport ? (
               <div className="py-14 text-center space-y-3">
-                <div className="w-12 h-12 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin mx-auto" />
+                <div className="w-12 h-12 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin mx- 'auto' " />
                 <p className="text-xs font-bold text-white">جارِ تحليل أداء المحرك وعزم الدوران...</p>
                 <p className="text-[11px] text-neutral-500">
                   فحص ضغط التيربو، حساب كفاءة الانطلاق، ومطابقة زوايا الدريفت
