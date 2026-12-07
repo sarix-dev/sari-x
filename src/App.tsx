@@ -145,24 +145,6 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    let sub: any;
-    CapApp.addListener('backButton', function () {
-      if (isShareOpen) { setIsShareOpen(false); return; }
-      if (isCommentsOpen) { setIsCommentsOpen(false); return; }
-      if (isSearchOpen) { setIsSearchOpen(false); return; }
-      if (isCreateOpen) { setIsCreateOpen(false); return; }
-      if (isSettingsOpen) { setIsSettingsOpen(false); return; }
-      if (isMonetizationOpen) { setIsMonetizationOpen(false); return; }
-      if (isLiveStreamOpen) { setIsLiveStreamOpen(false); return; }
-      if (isSponsorsPortalOpen) { setIsSponsorsPortalOpen(false); return; }
-      if (isAiTelemetryModalOpen) { setIsAiTelemetryModalOpen(false); return; }
-      if (viewingCreatorProfile) { setViewingCreatorProfile(null); return; }
-      if (activeTab !== 'home' ) { setActiveTab('home'); return; }
-      CapApp.exitApp();
-    }).then(function (h) { sub = h; }).catch(function () {});
-    return function () { if (sub && sub.remove) sub.remove(); };
-  }, [isShareOpen, isCommentsOpen, isSearchOpen, isCreateOpen, isSettingsOpen, isMonetizationOpen, isLiveStreamOpen, isSponsorsPortalOpen, isAiTelemetryModalOpen, viewingCreatorProfile, activeTab]);
 
   useEffect(() => {
     const syncOwner = () => setOwnerConfig(readOwnerQuickConfig());
@@ -526,6 +508,24 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
   const [sponsorsPortalTab, setSponsorsPortalTab] = useState<'onboarding' | 'showcase' | 'contact'>('onboarding');
   const [isAiTelemetryModalOpen, setIsAiTelemetryModalOpen] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
+  useEffect(() => {
+    let sub: any;
+    CapApp.addListener('backButton', function () {
+      if (isShareOpen) { setIsShareOpen(false); return; }
+      if (isCommentsOpen) { setIsCommentsOpen(false); return; }
+      if (isSearchOpen) { setIsSearchOpen(false); return; }
+      if (isCreateOpen) { setIsCreateOpen(false); return; }
+      if (isSettingsOpen) { setIsSettingsOpen(false); return; }
+      if (isMonetizationOpen) { setIsMonetizationOpen(false); return; }
+      if (isLiveStreamOpen) { setIsLiveStreamOpen(false); return; }
+      if (isSponsorsPortalOpen) { setIsSponsorsPortalOpen(false); return; }
+      if (isAiTelemetryModalOpen) { setIsAiTelemetryModalOpen(false); return; }
+      if (viewingCreatorProfile) { setViewingCreatorProfile(null); return; }
+      if (activeTab !== 'home') { setActiveTab('home'); return; }
+      CapApp.exitApp();
+    }).then(function (h) { sub = h; }).catch(function () {});
+    return function () { if (sub && sub.remove) sub.remove(); };
+  }, [isShareOpen, isCommentsOpen, isSearchOpen, isCreateOpen, isSettingsOpen, isMonetizationOpen, isLiveStreamOpen, isSponsorsPortalOpen, isAiTelemetryModalOpen, viewingCreatorProfile, activeTab]);
   const handleFinishSplash = useCallback(() => setShowSplash(false), []);
 
   // AI Telemetry Diagnostics state
