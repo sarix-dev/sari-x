@@ -1009,7 +1009,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't trigger if user is typing in an input
-      if ([' 'INPUT' ', ' 'TEXTAREA' '].includes((e.target as HTMLElement).tagName)) {
+      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
         return;
       }
 
