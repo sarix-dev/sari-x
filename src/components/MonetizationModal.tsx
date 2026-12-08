@@ -360,7 +360,7 @@ export const MonetizationModal: React.FC<MonetizationModalProps> = ({
 
   const handleWithdraw = (e: React.FormEvent) => {
     e.preventDefault();
-    if (transferError) setTransferError(null);
+    setTransferError(null);
     const targetAccount = (recipientAccountInput.trim() || currentAccountInfo.account).trim();
     const targetHolder = (recipientHolderInput.trim() || currentAccountInfo.holder).trim();
     const amount = Number(withdrawAmount);
@@ -426,7 +426,7 @@ export const MonetizationModal: React.FC<MonetizationModalProps> = ({
 
   const handleDeposit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (transferError) setTransferError(null);
+    setTransferError(null);
     const targetAccount = (recipientAccountInput.trim() || currentAccountInfo.account).trim();
     const amount = Number(depositAmount);
     if (!targetAccount) {
@@ -1134,7 +1134,7 @@ export const MonetizationModal: React.FC<MonetizationModalProps> = ({
                       value={recipientAccountInput}
                       onChange={(e) => {
                         setRecipientAccountInput(e.target.value);
-                        if (transferError) setTransferError(null);
+                        setTransferError(null);
                       }}
                       placeholder={selectedMethod.accountPlaceholder}
                       className="w-full bg-neutral-900 text-white placeholder-neutral-500 text-xs rounded-xl px-3.5 py-2.5 border border-neutral-800 focus:outline-hidden focus:border-cyan-500"
@@ -1150,7 +1150,7 @@ export const MonetizationModal: React.FC<MonetizationModalProps> = ({
                       value={recipientHolderInput}
                       onChange={(e) => {
                         setRecipientHolderInput(e.target.value);
-                        if (transferError) setTransferError(null);
+                        setTransferError(null);
                       }}
                       placeholder={
                         currentAccountInfo.holder
@@ -1171,7 +1171,7 @@ export const MonetizationModal: React.FC<MonetizationModalProps> = ({
                         value={withdrawAmount}
                         onChange={(e) => {
                           setWithdrawAmount(e.target.value);
-                          if (transferError) setTransferError(null);
+                          setTransferError(null);
                         }}
                         max={earnings.totalSar}
                         min="1"
@@ -1265,7 +1265,7 @@ export const MonetizationModal: React.FC<MonetizationModalProps> = ({
                       value={recipientAccountInput}
                       onChange={(e) => {
                         setRecipientAccountInput(e.target.value);
-                        if (transferError) setTransferError(null);
+                        setTransferError(null);
                       }}
                       placeholder={selectedMethod.accountPlaceholder}
                       className="w-full bg-neutral-900 text-white placeholder-neutral-500 text-xs rounded-xl px-3.5 py-2.5 border border-neutral-800 focus:outline-hidden focus:border-emerald-500"

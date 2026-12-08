@@ -1,0 +1,10 @@
+const fs = require( fs );
+const q = String.fromCharCode(39);
+let s = fs.readFileSync( src/App.tsx ,  utf8 );
+s = s.replace(/addListener\(\s*backButton\s*,/g,  addListener(  + q +  backButton  + q +  , );
+s = s.replace(/!==\s*home\b/g,  !==   + q +  home  + q);
+s = s.replace(/setActiveTab\(\s*home\s*\)/g,  setActiveTab(  + q +  home  + q +  ) );
+fs.writeFileSync( src/App.tsx , s);
+const lines = s.split(/\r?\n/);
+console.log( 150: , lines[149]);
+console.log( 161: , lines[160]);

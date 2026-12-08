@@ -93,6 +93,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+    build: { target: 'es2020', minify: 'esbuild', chunkSizeWarningLimit: 2000 },
     define: {
       'import.meta.env.VITE_GIPHY_API_KEY': JSON.stringify(resolvedGiphyKey),
     },

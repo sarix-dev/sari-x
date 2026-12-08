@@ -1,10 +1,11 @@
-import { Share } from '@capacitor/share';
 import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { SariPostVisibilityId, VideoPost } from '../types.ts';
 import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
 import { audioService } from '../services/audioService.ts';
 import { SARI_NEUTRAL_AVATAR } from '../utils/avatarUtils.ts';
 import { formatCompactNumber } from '../data/initialVideos.ts';
+import { resolvePublicAppUrl } from '../config/apiConfig.ts';
 
 export type VideoControlPanel =
   | 'main'
@@ -81,6 +82,18 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     setStoryCaption(video.postTitle || video.caption.slice(0, 60) || 'مشاركة من ساري X ✨');
     setSelectedBoostTier(video.boostTier || 'quick_5k');
   }, [isOpen, video.id]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      if (activePanel !== 'main') {
+        e.preventDefault();
+        setActivePanel('main');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen, activePanel]);
 
   if (!isOpen) return null;
 
@@ -161,9 +174,31 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     }
   };
 
+  const buildShareLink = () => {
+    const base = resolvePublicAppUrl();
+    return `${base}/?videoId=${encodeURIComponent(video.id)}`;
+  };
+
+  const launchExternalShareTarget = (targetUrl: string, schemeUrl?: string) => {
+    const isNative = typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
+    const urlToOpen = isNative && schemeUrl ? schemeUrl : targetUrl;
+    try {
+      const anchor = document.createElement('a');
+      anchor.href = urlToOpen;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      window.open(urlToOpen, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleCopyLink = () => {
     audioService.playClickSound();
-    const shareUrl = window.location.origin + "/#sari-video-" + video.id;
+    const shareUrl = buildShareLink();
     if (navigator.clipboard) {
       navigator.clipboard.writeText(shareUrl).catch(() => {});
     }
@@ -173,34 +208,78 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     setTimeout(() => setCopied(false), 2500);
   };
 
-  const handleDirectPlatformShare = async (platformName: string, textBody: string) => {
-    const shareUrl = window.location.origin + "/#sari-video-" + video.id;
-    const fullText = (textBody +     + shareUrl).trim();
-    try {
-      await Share.share({
-        title:  Sari-X |   + displayTitle,
-        text: textBody,
-        url: shareUrl,
-        dialogTitle: platformName,
-      });
-      onShareCompleted();
-      return;
-    } catch {}
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      navigator.share({ title:  Sari-X |   + displayTitle, text: textBody, url: shareUrl })
-        .then(() => onShareCompleted())
-        .catch(() => {
-          if (navigator.clipboard) navigator.clipboard.writeText(fullText).catch(function(){});
-          setCopied(true);
+  const handleDirectPlatformShare = (
+    platformName: string,
+    textBody: string,
+    options?: {
+      buildTargetUrl?: (shareUrl: string, text: string) => string;
+      buildNativeSchemeUrl?: (shareUrl: string, text: string) => string;
+      preferNativeSheet?: boolean;
+    }
+  ) => {
+    audioService.playClickSound();
+    const shareUrl = buildShareLink();
+    const fullText = `${textBody}\n${shareUrl}`;
+
+    // Always copy cleanly to clipboard as backup without stopping the platform launch
+    navigator.clipboard?.writeText(fullText).catch(() => {});
+
+    if (options?.preferNativeSheet && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      navigator
+        .share({
+          title: `ساري X | ${displayTitle}`,
+          text: textBody,
+          url: shareUrl,
+        })
+        .then(() => {
+          showToast(`تمت المشاركة عبر ${platformName} بنجاح ✓`);
           onShareCompleted();
-          setTimeout(function(){ setCopied(false); }, 2500);
+        })
+        .catch(() => {
+          if (options?.buildTargetUrl) {
+            launchExternalShareTarget(
+              options.buildTargetUrl(shareUrl, textBody),
+              options.buildNativeSchemeUrl?.(shareUrl, textBody)
+            );
+            showToast(`جارٍ فتح ${platformName} للمشاركة...`);
+            onShareCompleted();
+          }
         });
       return;
     }
-    if (navigator.clipboard) navigator.clipboard.writeText(fullText).catch(function(){});
+
+    if (options?.buildTargetUrl) {
+      launchExternalShareTarget(
+        options.buildTargetUrl(shareUrl, textBody),
+        options.buildNativeSchemeUrl?.(shareUrl, textBody)
+      );
+      showToast(`جارٍ فتح ${platformName} لإرسال المشاركة... ✓`);
+      onShareCompleted();
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      navigator
+        .share({
+          title: `ساري X | ${displayTitle}`,
+          text: textBody,
+          url: shareUrl,
+        })
+        .then(() => {
+          showToast(`تمت المشاركة عبر ${platformName} بنجاح ✓`);
+          onShareCompleted();
+        })
+        .catch(() => {
+          showToast(`تم نسخ رابط ${platformName} بنجاح 🔗`);
+          onShareCompleted();
+        });
+      return;
+    }
+
     setCopied(true);
+    showToast(`تم نسخ رابط ومنشور ${platformName} بنجاح 🔗`);
     onShareCompleted();
-    setTimeout(function(){ setCopied(false); }, 2500);
+    setTimeout(() => setCopied(false), 2500);
   };
 
   const handleStartDownload = () => {
@@ -267,14 +346,24 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       action: () =>
         handleDirectPlatformShare(
           'واتساب',
-          `شاهد هذا المقطع على منصة ساري X 🔥: ${video.caption}`
+          `شاهد هذا المقطع على منصة ساري X 🔥: ${video.caption}`,
+          {
+            buildTargetUrl: (url, text) =>
+              `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`,
+            buildNativeSchemeUrl: (url, text) =>
+              `https://api.whatsapp.com/send?text=${encodeURIComponent(`${text}\n${url}`)}`,
+          }
         ),
     },
     {
       name: 'تيليجرام',
       icon: 'fa-brands fa-telegram',
       bgColor: 'bg-[#229ED9]',
-      action: () => handleDirectPlatformShare('تيليجرام', video.caption),
+      action: () =>
+        handleDirectPlatformShare('تيليجرام', video.caption, {
+          buildTargetUrl: (url, text) =>
+            `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+        }),
     },
     {
       name: 'نسخ الرابط',
@@ -287,38 +376,51 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       icon: 'fa-brands fa-x-twitter',
       bgColor: 'bg-black border border-neutral-700',
       action: () =>
-        handleDirectPlatformShare('منصة X', `محتوى مميز على ساري X ✨: ${video.caption}`),
+        handleDirectPlatformShare('منصة X', `محتوى مميز على ساري X ✨: ${video.caption}`, {
+          buildTargetUrl: (url, text) =>
+            `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`,
+        }),
     },
     {
       name: 'سناب شات',
       icon: 'fa-brands fa-snapchat',
       bgColor: 'bg-[#FFFC00] text-black',
-      action: () => {
-        handleCopyLink();
-        showToast('تم نسخ الرابط! افتح سناب شات وألصقه في القصة أو الخاص 👻');
-      },
+      action: () =>
+        handleDirectPlatformShare('سناب شات', `شاهد على ساري X 👻: ${video.caption}`, {
+          preferNativeSheet: true,
+          buildTargetUrl: (url) =>
+            `https://www.snapchat.com/scan?attachmentUrl=${encodeURIComponent(url)}`,
+        }),
     },
     {
       name: 'انستغرام',
       icon: 'fa-brands fa-instagram',
       bgColor: 'bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]',
-      action: () => {
-        handleCopyLink();
-        showToast('تم نسخ الرابط! جاهز للنشر في قصة انستغرام 📸');
-      },
+      action: () =>
+        handleDirectPlatformShare('انستغرام', `شاهد على ساري X 📸: ${video.caption}`, {
+          preferNativeSheet: true,
+          buildTargetUrl: () => 'https://www.instagram.com/',
+        }),
     },
     {
       name: 'فيسبوك',
       icon: 'fa-brands fa-facebook-f',
       bgColor: 'bg-[#1877F2]',
       action: () =>
-        handleDirectPlatformShare('فيسبوك', `شاهد هذا الفيديو على ساري X: ${video.caption}`),
+        handleDirectPlatformShare('فيسبوك', `شاهد هذا الفيديو على ساري X: ${video.caption}`, {
+          buildTargetUrl: (url, text) =>
+            `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(text)}`,
+        }),
     },
     {
       name: 'رسائل SMS',
       icon: 'fa-solid fa-comment-sms',
       bgColor: 'bg-emerald-500',
-      action: () => handleDirectPlatformShare('رسائل SMS', `مقطع على ساري X: ${video.caption}`),
+      action: () =>
+        handleDirectPlatformShare('رسائل SMS', `مقطع على ساري X: ${video.caption}`, {
+          buildTargetUrl: (url, text) =>
+            `sms:?body=${encodeURIComponent(`${text}\n${url}`)}`,
+        }),
     },
   ];
 
@@ -509,7 +611,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs select-none animate-in fade-in"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs animate-in fade-in"
     >
       <div className="absolute inset-0" onClick={onClose} />
 

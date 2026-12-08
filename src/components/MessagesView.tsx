@@ -768,8 +768,70 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
   const currentChatObj = messagesData.find((c) => c.id === activeChat);
 
+  useEffect(() => {
+    const onHardwareBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (activeCall.isOpen) {
+        e.preventDefault();
+        setActiveCall((prev) => ({ ...prev, isOpen: false }));
+        return;
+      }
+      if (isCreateGroupOpen) {
+        e.preventDefault();
+        setIsCreateGroupOpen(false);
+        return;
+      }
+      if (isNewDmOpen) {
+        e.preventDefault();
+        setIsNewDmOpen(false);
+        return;
+      }
+      if (showInteractionPreview) {
+        e.preventDefault();
+        setShowInteractionPreview(false);
+        return;
+      }
+      if (selectedNotificationId) {
+        e.preventDefault();
+        setSelectedNotificationId(null);
+        return;
+      }
+      if (activeNotifReplyId) {
+        e.preventDefault();
+        setActiveNotifReplyId(null);
+        return;
+      }
+      if (showStickersDrawer !== 'none') {
+        e.preventDefault();
+        setShowStickersDrawer('none');
+        return;
+      }
+      if (activeChat) {
+        e.preventDefault();
+        setActiveChat(null);
+        return;
+      }
+      if (activeTab !== 'chats') {
+        e.preventDefault();
+        setActiveTab('chats');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [
+    activeCall.isOpen,
+    isCreateGroupOpen,
+    isNewDmOpen,
+    showInteractionPreview,
+    selectedNotificationId,
+    activeNotifReplyId,
+    showStickersDrawer,
+    activeChat,
+    activeTab,
+  ]);
+
   return (
-    <div className="w-full h-full bg-neutral-950 text-white overflow-hidden flex flex-col pb-20 select-none relative">
+    <div className="w-full h-full bg-neutral-950 text-white overflow-hidden flex flex-col pb-20 relative">
       {/* Toast */}
       {toastMessage && (
         <div className="absolute top-14 left-4 right-4 z-50 p-2.5 bg-neutral-900/95 border border-cyan-500 rounded-xl text-center text-xs font-bold text-cyan-300 shadow-xl animate-in fade-in">
@@ -1343,8 +1405,17 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                   id="chat-input"
                   ref={chatInputRef}
                   type="text"
+                  enterKeyHint="send"
+                  autoComplete="off"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
+                  onFocus={(e) => {
+                    const el = e.currentTarget;
+                    window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                  }}
                   placeholder={
                     replyingToMessage
                       ? `اكتب ردك على ${replyingToMessage.sender}...`
@@ -1671,8 +1742,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                       >
                         <input
                           type="text"
+                          enterKeyHint="send"
+                          autoComplete="off"
                           value={notifReplyInput}
                           onChange={(e) => setNotifReplyInput(e.target.value)}
+                          onFocus={(e) => {
+                            const el = e.currentTarget;
+                            window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180);
+                          }}
                           placeholder={`اكتب ردك السريع على ${n.user}...`}
                           autoFocus
                           className="flex-1 bg-neutral-950 text-white placeholder-neutral-500 text-xs rounded-xl px-3 py-2 border border-neutral-800 focus:outline-hidden focus:border-cyan-500"

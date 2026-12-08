@@ -44,6 +44,7 @@ interface SettingsModalProps {
   onChangeThemeMode?: (mode: 'dark' | 'light') => void;
   superReadingMode?: boolean;
   onToggleSuperReadingMode?: () => void;
+  onOpenAuthPortal?: () => void;
 }
 
 type SubScreen =
@@ -184,6 +185,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeThemeMode,
   superReadingMode = false,
   onToggleSuperReadingMode,
+  onOpenAuthPortal,
 }) => {
   const [currentScreen, setCurrentScreen] = useState<SubScreen>('main');
   const [searchQuery, setSearchQuery] = useState('');
@@ -710,8 +712,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     </button>
   );
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (isEditProfileOpen) {
+        e.preventDefault();
+        setIsEditProfileOpen(false);
+        return;
+      }
+      if (currentScreen !== 'main') {
+        e.preventDefault();
+        setCurrentScreen('main');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen, isEditProfileOpen, currentScreen]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-0 lg:p-4 animate-in fade-in select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-0 lg:p-4 animate-in fade-in">
       <div className="relative w-full h-full lg:h-[92vh] max-w-[440px] bg-neutral-950 lg:rounded-3xl border border-neutral-800 shadow-2xl flex flex-col overflow-hidden text-right">
         {/* Header with Prominent Back Button */}
         <div className="sticky top-0 z-20 bg-neutral-950/95 backdrop-blur-md px-4 py-3.5 border-b border-neutral-800 flex items-center justify-between shrink-0">
@@ -2838,6 +2858,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span className="text-neutral-200">{localProfile.location}</span>
                 </div>
               </div>
+
+              {onOpenAuthPortal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuthPortal();
+                  }}
+                  className="w-full py-2.5 rounded-2xl bg-neutral-900 hover:bg-neutral-800 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <i className="fa-solid fa-mobile-screen-button text-xs" />
+                  <span>تحديث رقم الهاتف والبريد الإلكتروني</span>
+                </button>
+              )}
 
               <SariProfileLinkSection
                 profile={localProfile}

@@ -203,6 +203,61 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const onHardwareBack = (e: Event) => {
+      if (isVerifiedMapOpen) {
+        e.preventDefault();
+        setIsVerifiedMapOpen(false);
+        return;
+      }
+      if (isAddOfferModalOpen) {
+        e.preventDefault();
+        setIsAddOfferModalOpen(false);
+        return;
+      }
+      if (trustPassportProduct) {
+        e.preventDefault();
+        setTrustPassportProduct(null);
+        return;
+      }
+      if (isAdvisorOpen) {
+        e.preventDefault();
+        setIsAdvisorOpen(false);
+        return;
+      }
+      if (selectedProduct) {
+        e.preventDefault();
+        setSelectedProduct(null);
+        return;
+      }
+      if (isCartOpen) {
+        e.preventDefault();
+        setIsCartOpen(false);
+        return;
+      }
+      if (isOffersBellOpen) {
+        e.preventDefault();
+        setIsOffersBellOpen(false);
+        return;
+      }
+      if (activeTabMode !== 'market') {
+        e.preventDefault();
+        setActiveTabMode('market');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [
+    isVerifiedMapOpen,
+    isAddOfferModalOpen,
+    trustPassportProduct,
+    isAdvisorOpen,
+    selectedProduct,
+    isCartOpen,
+    isOffersBellOpen,
+    activeTabMode,
+  ]);
+
   const handleFeedScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;

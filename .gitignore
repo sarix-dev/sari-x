@@ -1,6 +1,11 @@
+
 node_modules/
-.aistudio/
+build/
 dist/
-.env.local
-android/app/src/main/assets/public/
-android/capacitor-cordova-android-plugins/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.sari-data/
+EOfFF

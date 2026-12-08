@@ -5,6 +5,15 @@
   body {
     font-family: 'Tajawal', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
+
+  input,
+  textarea,
+  select,
+  [contenteditable="true"] {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+    touch-action: manipulation;
+  }
 }
 
 @keyframes spin-slow {

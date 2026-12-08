@@ -203,8 +203,18 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     }, 600);
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen, onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 lg:p-4 animate-in fade-in select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 lg:p-4 animate-in fade-in">
       <div className="relative w-full max-w-[440px] bg-neutral-950 border border-neutral-800 rounded-3xl p-4 shadow-2xl overflow-y-auto max-h-[92vh] no-scrollbar text-right">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-neutral-800 mb-3">

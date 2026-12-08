@@ -1,11 +1,11 @@
-import { AuthPortalModal, readAuthSession, AuthSessionUser } from './components/AuthPortalModal';
-import { App as CapApp } from '@capacitor/app';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { VideoPost, ActiveTab, FeedType, CommentItem, UserProfile, VoiceCommentPayload } from './types.ts';
 import { INITIAL_VIDEOS, formatCompactNumber } from './data/initialVideos.ts';
 import { VideoPlayerCard } from './components/VideoPlayerCard.tsx';
@@ -25,6 +25,11 @@ import { SariXBrandEmblem } from './components/SariXBrandEmblem.tsx';
 import { MercedesPublishButton } from './components/MercedesPublishButton.tsx';
 import { SariSplashScreen } from './components/SariSplashScreen.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import {
+  AuthPortalModal,
+  readAuthSession,
+  SariAuthSession,
+} from './components/AuthPortalModal.tsx';
 import {
   SariHomeGateIcon,
   SariMarketGemIcon,
@@ -61,15 +66,20 @@ import {
 import {
   deleteSharedPost,
   fetchSharedFeed,
+  flushPendingSharedPosts,
   publishSharedPost,
+  readCachedCloudPosts,
+  registerSharedUser,
   subscribeSharedSyncEvents,
   syncSharedPostComment,
   syncSharedPostLike,
+  updateSharedPost,
 } from './services/sharedSyncService.ts';
 
 const SARI_PROFILE_STORAGE_KEY = 'sari_x_user_profile';
 const SARI_SESSION_TIME_STORAGE_KEY = 'sari_x_session_time_v1';
 const SARI_INTERACTION_BROADCAST_CHANNEL = 'sari_x_interactions_v1';
+const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
 
 function isCurrentUsersVideo(video: VideoPost, profile: UserProfile): boolean {
   return (
@@ -96,7 +106,12 @@ const DEFAULT_USER_PROFILE: UserProfile = {
 };
 
 export default function App() {
-  const [videos, setVideos] = useState<VideoPost[]>(INITIAL_VIDEOS);
+  const [videos, setVideos] = useState<VideoPost[]>(() => {
+    const cachedCloud = readCachedCloudPosts();
+    if (cachedCloud.length === 0) return INITIAL_VIDEOS;
+    const cachedIds = new Set(cachedCloud.map((p) => p.id));
+    return [...cachedCloud, ...INITIAL_VIDEOS.filter((v) => !cachedIds.has(v.id))];
+  });
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [feedType, setFeedType] = useState<FeedType>('foryou');
@@ -112,40 +127,6 @@ export default function App() {
 
   const [ownerConfig, setOwnerConfig] = useState<OwnerQuickConfig>(() => readOwnerQuickConfig());
 
-  const [isAuthPortalOpen, setIsAuthPortalOpen] = useState(false);
-  const [authSession, setAuthSession] = useState<AuthSessionUser | null>(() => readAuthSession());
-  useEffect(() => {
-    const w = typeof window !==  undefined  ? (window as any) : null;
-    if (w) w.__SARI_TYPING_GUARD__ = true;
-    const onCompStart = (e: Event) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName ===   'INPUT'   || el.tagName ===   'TEXTAREA'  )) {
-        el.setAttribute(  'data-composing'  ,  1 );
-      }
-    };
-    const onCompEnd = (e: Event) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName ===   'INPUT'   || el.tagName ===   'TEXTAREA'  )) {
-        el.removeAttribute(  'data-composing'  );
-      }
-    };
-    const onFocusIn = (e: FocusEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName ===   'INPUT'   || el.tagName ===   'TEXTAREA'  ) && !el.getAttribute(  'dir'  )) {
-        el.setAttribute(  'dir'  ,   'auto'  );
-      }
-    };
-    document.addEventListener(  'compositionstart'  , onCompStart, true);
-    document.addEventListener(  'compositionend'  , onCompEnd, true);
-    document.addEventListener(  'focusin'  , onFocusIn, true);
-    return () => {
-      document.removeEventListener(  'compositionstart'  , onCompStart, true);
-      document.removeEventListener(  'compositionend'  , onCompEnd, true);
-      document.removeEventListener(  'focusin'  , onFocusIn, true);
-    };
-  }, []);
-
-
   useEffect(() => {
     const syncOwner = () => setOwnerConfig(readOwnerQuickConfig());
     window.addEventListener(OWNER_CONFIG_EVENT, syncOwner);
@@ -155,8 +136,6 @@ export default function App() {
       window.removeEventListener('storage', syncOwner);
     };
   }, []);
-
-const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
 
   const [superReadingMode, setSuperReadingMode] = useState<boolean>(() => {
     try {
@@ -344,7 +323,9 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
     []
   );
 
-  // Shared cross-device feed sync (fetch initial server snapshot + listen to live SSE events)
+  const syncFeedNowRef = useRef<() => Promise<void>>(async () => {});
+
+  // Shared cross-device feed sync (flush pending queue + fetch server snapshot + listen to live SSE events)
   useEffect(() => {
     let active = true;
 
@@ -363,16 +344,24 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
         incomingPost.mediaType === 'video' &&
         isVideoMediaUrl(incomingPost.mediaUrl, incomingPost.mediaType);
 
-      // Never downgrade or interrupt a live local blob/playable video with an image-only server snapshot
+      // Keep local blob playback smooth during active session while syncing metadata
       if (localHasActiveBlobVideo || (localHasPlayableVideo && !incomingHasPlayableVideo)) {
-        return localPost;
+        return {
+          ...incomingPost,
+          mediaUrl: localPost.mediaUrl,
+          mediaType: localPost.mediaType,
+          posterUrl: localPost.posterUrl || incomingPost.posterUrl,
+        };
       }
 
       if (
         localPost.mediaUrl === incomingPost.mediaUrl &&
         localPost.mediaType === incomingPost.mediaType &&
         localPost.likes === incomingPost.likes &&
-        localPost.commentsCount === incomingPost.commentsCount
+        localPost.commentsCount === incomingPost.commentsCount &&
+        localPost.isPinned === incomingPost.isPinned &&
+        localPost.privacy === incomingPost.privacy &&
+        localPost.playbackRate === incomingPost.playbackRate
       ) {
         return localPost;
       }
@@ -381,6 +370,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
     };
 
     const applySnapshot = async () => {
+      await flushPendingSharedPosts();
       const snap = await fetchSharedFeed();
       if (!active || !snap) return;
       const deletedSet = new Set(snap.deletedIds || []);
@@ -447,6 +437,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
       });
     };
 
+    syncFeedNowRef.current = applySnapshot;
     applySnapshot();
 
     const unsubscribe = subscribeSharedSyncEvents((event) => {
@@ -460,6 +451,12 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
           }
           return [safePost, ...prev.filter((p) => p.id !== event.post.id)];
         });
+      } else if (event.type === 'post_updated') {
+        setVideos((prev) =>
+          prev.map((p) =>
+            p.id === event.post.id ? mergeIncomingPostWithLocal(p, event.post) : p
+          )
+        );
       } else if (event.type === 'post_deleted') {
         setVideos((prev) => prev.filter((p) => p.id !== event.postId));
       } else if (event.type === 'post_liked') {
@@ -488,15 +485,28 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
       }
     });
 
-    const fallbackPoll = window.setInterval(applySnapshot, 12000);
+    const onOnlineOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        applySnapshot();
+      }
+    };
+    window.addEventListener('online', applySnapshot);
+    document.addEventListener('visibilitychange', onOnlineOrVisible);
+
+    const fallbackPoll = window.setInterval(applySnapshot, 9000);
     return () => {
       active = false;
       unsubscribe();
+      window.removeEventListener('online', applySnapshot);
+      document.removeEventListener('visibilitychange', onOnlineOrVisible);
       window.clearInterval(fallbackPoll);
     };
   }, []);
 
-  // Modals state
+  // Modals & Onboarding state
+  const [authSession, setAuthSession] = useState<SariAuthSession | null>(() => readAuthSession());
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [feedSyncToast, setFeedSyncToast] = useState<string | null>(null);
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -508,25 +518,51 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
   const [sponsorsPortalTab, setSponsorsPortalTab] = useState<'onboarding' | 'showcase' | 'contact'>('onboarding');
   const [isAiTelemetryModalOpen, setIsAiTelemetryModalOpen] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
-  useEffect(() => {
-    let sub: any;
-    CapApp.addListener('backButton', function () {
-      if (isShareOpen) { setIsShareOpen(false); return; }
-      if (isCommentsOpen) { setIsCommentsOpen(false); return; }
-      if (isSearchOpen) { setIsSearchOpen(false); return; }
-      if (isCreateOpen) { setIsCreateOpen(false); return; }
-      if (isSettingsOpen) { setIsSettingsOpen(false); return; }
-      if (isMonetizationOpen) { setIsMonetizationOpen(false); return; }
-      if (isLiveStreamOpen) { setIsLiveStreamOpen(false); return; }
-      if (isSponsorsPortalOpen) { setIsSponsorsPortalOpen(false); return; }
-      if (isAiTelemetryModalOpen) { setIsAiTelemetryModalOpen(false); return; }
-      if (viewingCreatorProfile) { setViewingCreatorProfile(null); return; }
-      if (activeTab !== 'home') { setActiveTab('home'); return; }
-      CapApp.exitApp();
-    }).then(function (h) { sub = h; }).catch(function () {});
-    return function () { if (sub && sub.remove) sub.remove(); };
-  }, [isShareOpen, isCommentsOpen, isSearchOpen, isCreateOpen, isSettingsOpen, isMonetizationOpen, isLiveStreamOpen, isSponsorsPortalOpen, isAiTelemetryModalOpen, viewingCreatorProfile, activeTab]);
   const handleFinishSplash = useCallback(() => setShowSplash(false), []);
+
+  const showFeedSyncMessage = useCallback((msg: string) => {
+    setFeedSyncToast(msg);
+    window.setTimeout(() => {
+      setFeedSyncToast((prev) => (prev === msg ? null : prev));
+    }, 3400);
+  }, []);
+
+  const handleAuthCompleted = useCallback(
+    (session: SariAuthSession) => {
+      setAuthSession(session);
+      setIsAuthModalOpen(false);
+      const prev = currentUserProfileRef.current;
+      const founderMatch =
+        session.email === 'bdalkrymsary165@gmail.com' ||
+        session.phone.includes('50 123 8899') ||
+        session.phone.includes('501238899');
+      const nextHandle = founderMatch ? 'Sari_Official' : session.handle;
+      const candidate: UserProfile = {
+        ...prev,
+        name: session.displayName || prev.name,
+        handle: nextHandle,
+        phone: session.phone,
+        email: session.email,
+        verified: founderMatch ? true : prev.verified,
+        badgeText: founderMatch ? 'VIP Founder' : 'عضو ساري X',
+      };
+      const resolved: UserProfile = {
+        ...candidate,
+        avatar: resolveUserAvatar(candidate),
+      };
+      handleUpdateUserProfile(resolved);
+      registerSharedUser({
+        phone: session.phone,
+        email: session.email,
+        name: resolved.name,
+        handle: resolved.handle,
+        avatar: resolved.avatar,
+      }).catch(() => {});
+      showFeedSyncMessage(`مرحباً ${resolved.name}، تم تفعيل حسابك ومزامنته ✓`);
+      syncFeedNowRef.current().catch(() => {});
+    },
+    [handleUpdateUserProfile, showFeedSyncMessage]
+  );
 
   // AI Telemetry Diagnostics state
   const [aiReport, setAiReport] = useState<AITelemetryReport | null>(null);
@@ -978,21 +1014,43 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
     }
   };
 
-  // Publish new reel
-  const handlePublishPost = (newPost: VideoPost) => {
+  // Publish new reel or photo post & sync to shared cloud database
+  const handlePublishPost = async (newPost: VideoPost) => {
     setVideos((prev) => [newPost, ...prev]);
-    publishSharedPost(newPost);
     setFeedType('foryou');
     setCurrentVideoIndex(0);
     setActiveTab('home');
     setIsAppHidden(false);
+    showFeedSyncMessage('جاري حفظ المنشور في قاعدة البيانات المشتركة...');
+
+    const syncedPost = await publishSharedPost(newPost);
+    if (syncedPost) {
+      setVideos((prev) =>
+        prev.map((item) => {
+          if (item.id !== newPost.id) return item;
+          // Preserve active local blob playback if present while adopting permanent metadata/poster
+          if (item.mediaUrl.startsWith('blob:')) {
+            return {
+              ...syncedPost,
+              mediaUrl: item.mediaUrl,
+              mediaType: item.mediaType,
+            };
+          }
+          return syncedPost;
+        })
+      );
+      showFeedSyncMessage('✓ تم نشر المنشور ومشاركته مع جميع المستخدمين');
+    } else {
+      showFeedSyncMessage('تم النشر محلياً وسيتم رفعه للسيرفر تلقائياً عند توفر الاتصال');
+    }
   };
 
-  // Update reel fields (pin, privacy, speed, tags, boost, etc.)
+  // Update reel fields (pin, privacy, speed, tags, boost, etc.) & sync
   const handleUpdateVideo = (id: string, patch: Partial<VideoPost>) => {
     setVideos((prev) =>
       prev.map((v) => (v.id === id ? { ...v, ...patch } : v))
     );
+    updateSharedPost(id, patch);
   };
 
   // Delete reel from Settings or Share/Options Sheet
@@ -1005,11 +1063,156 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
     });
   };
 
-  // Keyboard controls
+  // Safe ref snapshot for Android hardware backButton (placed after all state hooks to prevent TDZ)
+  const backNavStateRef = useRef({
+    showSplash,
+    hasAuth: Boolean(authSession),
+    isAuthModalOpen,
+    isAiTelemetryModalOpen,
+    isSponsorsPortalOpen,
+    isMonetizationOpen,
+    isSettingsOpen,
+    isLiveStreamOpen,
+    isCreateOpen,
+    isSearchOpen,
+    isCommentsOpen,
+    isShareOpen,
+    viewingCreatorProfile,
+    activeTab,
+  });
+  backNavStateRef.current = {
+    showSplash,
+    hasAuth: Boolean(authSession),
+    isAuthModalOpen,
+    isAiTelemetryModalOpen,
+    isSponsorsPortalOpen,
+    isMonetizationOpen,
+    isSettingsOpen,
+    isLiveStreamOpen,
+    isCreateOpen,
+    isSearchOpen,
+    isCommentsOpen,
+    isShareOpen,
+    viewingCreatorProfile,
+    activeTab,
+  };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    CapApp.addListener('backButton', () => {
+      const st = backNavStateRef.current;
+      if (st.showSplash) return;
+
+      // Dispatch cancelable event so active modal/tab internal sub-views step back cleanly first
+      const hardwareBackEvent = new CustomEvent('sari:hardware-back', { cancelable: true });
+      const notPrevented = window.dispatchEvent(hardwareBackEvent);
+      if (!notPrevented) {
+        return;
+      }
+
+      if (!st.hasAuth) {
+        CapApp.exitApp();
+        return;
+      }
+      if (st.isAiTelemetryModalOpen) {
+        setIsAiTelemetryModalOpen(false);
+        return;
+      }
+      if (st.isAuthModalOpen) {
+        setIsAuthModalOpen(false);
+        return;
+      }
+      if (st.isSponsorsPortalOpen) {
+        setIsSponsorsPortalOpen(false);
+        return;
+      }
+      if (st.isMonetizationOpen) {
+        setIsMonetizationOpen(false);
+        return;
+      }
+      if (st.isSettingsOpen) {
+        setIsSettingsOpen(false);
+        return;
+      }
+      if (st.isLiveStreamOpen) {
+        setIsLiveStreamOpen(false);
+        return;
+      }
+      if (st.isCreateOpen) {
+        setIsCreateOpen(false);
+        return;
+      }
+      if (st.isSearchOpen) {
+        setIsSearchOpen(false);
+        return;
+      }
+      if (st.isCommentsOpen) {
+        setIsCommentsOpen(false);
+        return;
+      }
+      if (st.isShareOpen) {
+        setIsShareOpen(false);
+        return;
+      }
+      if (st.viewingCreatorProfile) {
+        setViewingCreatorProfile(null);
+        setActiveTab('home');
+        return;
+      }
+      if (st.activeTab !== 'home') {
+        setActiveTab('home');
+        syncFeedNowRef.current().catch(() => {});
+        return;
+      }
+
+      CapApp.exitApp();
+    }).then((handle) => {
+      if (disposed) {
+        handle.remove().catch(() => {});
+      } else {
+        listenerHandle = handle;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      listenerHandle?.remove().catch(() => {});
+    };
+  }, []);
+
+  // Keyboard controls (strictly disabled while typing in any field or when any overlay/tab is open)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+      const target = e.target as HTMLElement | null;
+      if (
+        e.isComposing ||
+        !target ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+        target.isContentEditable ||
+        Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+      ) {
+        return;
+      }
+
+      const st = backNavStateRef.current;
+      if (
+        st.showSplash ||
+        !st.hasAuth ||
+        st.isAuthModalOpen ||
+        st.activeTab !== 'home' ||
+        st.isCommentsOpen ||
+        st.isShareOpen ||
+        st.isSearchOpen ||
+        st.isCreateOpen ||
+        st.isSettingsOpen ||
+        st.isMonetizationOpen ||
+        st.isLiveStreamOpen ||
+        st.isSponsorsPortalOpen ||
+        st.isAiTelemetryModalOpen
+      ) {
         return;
       }
 
@@ -1040,6 +1243,11 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
       }`}
     >
       <SariSplashScreen isVisible={showSplash} onFinish={handleFinishSplash} />
+      {feedSyncToast && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[110] px-4 py-2 rounded-2xl bg-neutral-950/95 border border-cyan-500/70 text-cyan-300 text-xs font-bold shadow-2xl text-center max-w-[90vw] pointer-events-none">
+          {feedSyncToast}
+        </div>
+      )}
       {/* Subtle luxury background glow & carbon texture on wide desktop */}
       <div className="fixed inset-0 pointer-events-none opacity-20 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-neutral-800 via-black to-black" />
       <div className="fixed -top-40 -left-40 w-96 h-96 bg-cyan-900/20 rounded-full blur-3xl pointer-events-none" />
@@ -1118,7 +1326,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
               <span className="text-xs font-bold text-neutral-300 block mb-2.5">
                 مقاطع الفيديو المتوفرة ({videos.length})
               </span>
-              <div className="space-y-2 max-h-56 overflow-y- 'auto'  no-scrollbar">
+              <div className="space-y-2 max-h-56 overflow-y-auto no-scrollbar">
                 {videos.map((vid, idx) => {
                   const catMeta = getCategoryMeta(vid.category);
                   const isPartner = vid.isPartnerHub !== false;
@@ -1418,7 +1626,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
           {!isLiveStreamOpen && (
             <nav
               aria-label="التنقل السفلي"
-              className="min-h-16 pb-[env(safe-area-inset-bottom)] bg-neutral-950/95 backdrop-blur-xl border-t border-neutral-800/80 flex items-center justify-around px-2 relative z-40 pointer-events- 'auto'  shrink-0 shadow-[0_-8px_30px_rgba(0,0,0,0.65)]"
+              className="min-h-16 pb-[env(safe-area-inset-bottom)] bg-neutral-950/95 backdrop-blur-xl border-t border-neutral-800/80 flex items-center justify-around px-2 relative z-40 pointer-events-auto shrink-0 shadow-[0_-8px_30px_rgba(0,0,0,0.65)]"
             >
             {/* الرئيسية - أيقونة البوابة الهندسية */}
             <button
@@ -1804,6 +2012,10 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
           setSponsorsPortalTab(tab || 'onboarding');
           setIsSponsorsPortalOpen(true);
         }}
+        onOpenAuthPortal={() => {
+          setIsSettingsOpen(false);
+          setIsAuthModalOpen(true);
+        }}
         userProfile={currentUserProfile}
         onUpdateProfile={handleUpdateUserProfile}
         videos={videos}
@@ -1813,6 +2025,16 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
         superReadingMode={superReadingMode}
         onToggleSuperReadingMode={() => setSuperReadingMode((prev) => !prev)}
       />
+
+      {!showSplash && (!authSession || isAuthModalOpen) && (
+        <AuthPortalModal
+          isOpen={true}
+          isRequired={!authSession}
+          initialSession={authSession}
+          onAuthenticated={handleAuthCompleted}
+          onClose={() => setIsAuthModalOpen(false)}
+        />
+      )}
 
       <MonetizationModal
         isOpen={isMonetizationOpen}
@@ -1863,7 +2085,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
 
             {isLoadingAiReport ? (
               <div className="py-14 text-center space-y-3">
-                <div className="w-12 h-12 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin mx- 'auto' " />
+                <div className="w-12 h-12 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin mx-auto" />
                 <p className="text-xs font-bold text-white">جارِ تحليل أداء المحرك وعزم الدوران...</p>
                 <p className="text-[11px] text-neutral-500">
                   فحص ضغط التيربو، حساب كفاءة الانطلاق، ومطابقة زوايا الدريفت
@@ -1933,16 +2155,7 @@ const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
           </div>
         </div>
       )}
-          <AuthPortalModal
-        isOpen={isAuthPortalOpen}
-        onClose={() => setIsAuthPortalOpen(false)}
-        currentIdentifier={authSession?.identifier || ''}
-        onSuccess={(session) => {
-          setAuthSession(session);
-          setIsAuthPortalOpen(false);
-        }}
-      />
-</div>
+    </div>
   );
 }
 

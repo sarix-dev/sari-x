@@ -418,6 +418,57 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   );
 
   useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (isTextStudioOpen) {
+        e.preventDefault();
+        setIsTextStudioOpen(false);
+        return;
+      }
+      if (isAudioDrawerOpen) {
+        e.preventDefault();
+        setIsAudioDrawerOpen(false);
+        return;
+      }
+      if (isEffectsDrawerOpen) {
+        e.preventDefault();
+        setIsEffectsDrawerOpen(false);
+        return;
+      }
+      if (isHudDrawerOpen) {
+        e.preventDefault();
+        setIsHudDrawerOpen(false);
+        return;
+      }
+      if (postRecordingModalOpen) {
+        e.preventDefault();
+        setPostRecordingModalOpen(false);
+        return;
+      }
+      if (studioStep === 'publish') {
+        e.preventDefault();
+        setStudioStep('studio');
+        return;
+      }
+      if (studioStep === 'studio') {
+        e.preventDefault();
+        setStudioStep('camera');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [
+    isOpen,
+    isTextStudioOpen,
+    isAudioDrawerOpen,
+    isEffectsDrawerOpen,
+    isHudDrawerOpen,
+    postRecordingModalOpen,
+    studioStep,
+  ]);
+
+  useEffect(() => {
     if (studioStep !== 'camera' || isRecording) {
       cameraCommittedRef.current = null;
       return;

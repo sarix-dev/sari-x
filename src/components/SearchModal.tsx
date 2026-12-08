@@ -72,7 +72,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 backdrop-blur-md p-4 pt-10 animate-in fade-in select-none">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 backdrop-blur-md p-4 pt-10 animate-in fade-in">
       <div className="w-full max-w-[440px] bg-neutral-900 border border-neutral-800 rounded-3xl p-4 shadow-2xl flex flex-col max-h-[88vh]">
         {/* Search header */}
         <div className="flex items-center gap-3 pb-3 border-b border-neutral-800">
@@ -80,11 +80,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           <div className="relative flex-1">
             <i className="fa-solid fa-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 text-xs" />
             <input
-              type="text"
+              type="search"
+              enterKeyHint="search"
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === 'Enter') handleSearchExecute(query);
               }}
               placeholder="ابحث عن منتج، فيديو، مبدع، أو قسم..."

@@ -156,6 +156,18 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
     }
   }, [isOpen, isRecording, stopAudioPlayback, stopRecording]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      if (showPicker !== 'none') {
+        e.preventDefault();
+        setShowPicker('none');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen, showPicker]);
+
   // Unmount cleanup
   useEffect(() => {
     return () => {
@@ -346,7 +358,7 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
   const visibleComments = comments.filter((c) => !blockedUsers.includes(c.handle));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs transition-opacity select-none">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs transition-opacity">
       {/* Hidden shared audio player for voice comments & draft preview */}
       <audio
         ref={audioPlayerRef}
@@ -820,8 +832,17 @@ export const CommentsModal: React.FC<CommentsModalProps> = ({
           >
             <input
               type="text"
+              enterKeyHint="send"
+              autoComplete="off"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              onFocus={(e) => {
+                const el = e.currentTarget;
+                window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+              }}
               placeholder="أضف تعليقك، ملصقاتك أو إيموجي على ساري X..."
               className="flex-1 bg-neutral-900 text-white placeholder-neutral-500 text-xs rounded-full px-4 py-2.5 border border-neutral-800 focus:outline-hidden focus:border-cyan-500 transition-colors"
             />

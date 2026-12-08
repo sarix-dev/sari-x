@@ -11,6 +11,7 @@ export interface SharedFeedSnapshot {
   deletedIds: string[];
   interactions: Record<string, SharedPostStats>;
   live: SharedLiveRoomState;
+  serverTime?: number;
 }
 
 export interface SharedLiveComment {
@@ -36,20 +37,40 @@ export interface SharedLiveRoomState {
   updatedAt: number;
 }
 
+export interface SharedSyncUserPayload {
+  id?: string;
+  phone: string;
+  email: string;
+  name: string;
+  handle: string;
+  avatar?: string;
+}
+
 export type SharedSyncEvent =
   | { type: 'post_created'; post: VideoPost }
+  | { type: 'post_updated'; post: VideoPost }
   | { type: 'post_deleted'; postId: string }
   | { type: 'post_liked'; postId: string; likesDelta: number }
   | { type: 'post_commented'; postId: string; comment: CommentItem }
   | { type: 'live_state'; live: SharedLiveRoomState }
   | { type: 'live_comment'; comment: SharedLiveComment };
 
-const MAX_SYNC_MEDIA_BYTES = 48 * 1024 * 1024;
+const MAX_SYNC_MEDIA_BYTES = 58 * 1024 * 1024;
 const IMAGE_DATA_OR_EXT_REGEX = /\.(jpg|jpeg|png|webp|gif|bmp|svg|avif|heic|heif)(\?|$)/i;
+const CACHED_CLOUD_POSTS_KEY = 'sari_x_cached_cloud_posts_v1';
+const PENDING_SYNC_POSTS_KEY = 'sari_x_pending_sync_posts_v1';
 
 function isImageUrlOnly(url?: string | null): boolean {
   if (!url) return false;
   return url.startsWith('data:image/') || IMAGE_DATA_OR_EXT_REGEX.test(url);
+}
+
+function isAudioUrlOnly(url?: string | null): boolean {
+  if (!url) return false;
+  return (
+    url.startsWith('data:audio/') ||
+    /\.(mp3|wav|m4a|weba|aac|ogg)(\?|$)/i.test(url)
+  );
 }
 
 function resolveMediaEndpointUrl(url?: string): string | undefined {
@@ -66,12 +87,32 @@ export function hydrateSharedPostUrls(post: VideoPost): VideoPost {
   const isSyncedVideo =
     typeof hydratedMediaUrl === 'string' &&
     hydratedMediaUrl.includes('/api/sync/media/') &&
-    !isImageUrlOnly(hydratedMediaUrl);
+    !isImageUrlOnly(hydratedMediaUrl) &&
+    !isAudioUrlOnly(hydratedMediaUrl);
+
+  const hydratedAudioEng = post.audioEngineering
+    ? {
+        ...post.audioEngineering,
+        voiceoverTracks: Array.isArray(post.audioEngineering.voiceoverTracks)
+          ? post.audioEngineering.voiceoverTracks.map((t) => ({
+              ...t,
+              audioUrl: resolveMediaEndpointUrl(t.audioUrl) || t.audioUrl,
+            }))
+          : post.audioEngineering.voiceoverTracks,
+        audioLayers: Array.isArray(post.audioEngineering.audioLayers)
+          ? post.audioEngineering.audioLayers.map((layer) => ({
+              ...layer,
+              audioUrl: resolveMediaEndpointUrl(layer.audioUrl),
+            }))
+          : post.audioEngineering.audioLayers,
+      }
+    : undefined;
 
   return {
     ...post,
     mediaUrl: hydratedMediaUrl,
     posterUrl: hydratedPosterUrl,
+    audioEngineering: hydratedAudioEng,
     mediaType: isImageUrlOnly(hydratedMediaUrl)
       ? 'image'
       : isSyncedVideo
@@ -80,13 +121,84 @@ export function hydrateSharedPostUrls(post: VideoPost): VideoPost {
   };
 }
 
-async function uploadBlobMediaForSync(
-  blobUrl: string,
-  fileFormat?: string
-): Promise<string | null> {
-  if (!blobUrl || !blobUrl.startsWith('blob:')) return null;
+export function readCachedCloudPosts(): VideoPost[] {
   try {
-    const blobRes = await fetch(blobUrl);
+    const raw = localStorage.getItem(CACHED_CLOUD_POSTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((p): p is VideoPost => Boolean(p && typeof p.id === 'string'))
+      .map(hydrateSharedPostUrls);
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedCloudPosts(posts: VideoPost[]): void {
+  try {
+    const clean = posts
+      .filter((p) => !p.id.startsWith('v') || p.id.length > 4)
+      .slice(0, 120)
+      .map((p) => ({
+        ...p,
+        mediaUrl: p.mediaUrl?.startsWith('blob:') ? p.posterUrl || p.mediaUrl : p.mediaUrl,
+      }));
+    localStorage.setItem(CACHED_CLOUD_POSTS_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readPendingSyncQueue(): VideoPost[] {
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_POSTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function enqueuePendingSyncPost(post: VideoPost): void {
+  try {
+    if (post.mediaUrl?.startsWith('blob:')) {
+      // Cannot serialize ephemeral blob across full app restarts, still keep metadata/poster if available
+      const safe = sanitizePostForTransport(post, null, null);
+      const current = readPendingSyncQueue().filter((p) => p.id !== safe.id);
+      localStorage.setItem(PENDING_SYNC_POSTS_KEY, JSON.stringify([safe, ...current].slice(0, 20)));
+      return;
+    }
+    const current = readPendingSyncQueue().filter((p) => p.id !== post.id);
+    localStorage.setItem(PENDING_SYNC_POSTS_KEY, JSON.stringify([post, ...current].slice(0, 20)));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function removePendingSyncPost(postId: string): void {
+  try {
+    const next = readPendingSyncQueue().filter((p) => p.id !== postId);
+    localStorage.setItem(PENDING_SYNC_POSTS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+}
+
+async function uploadMediaForSync(
+  sourceUrl?: string,
+  fileFormat?: string,
+  fallbackMime = 'video/mp4'
+): Promise<string | null> {
+  if (!sourceUrl) return null;
+  const shouldUpload =
+    sourceUrl.startsWith('blob:') ||
+    (sourceUrl.startsWith('data:') && sourceUrl.length > 65000);
+  if (!shouldUpload) return null;
+
+  try {
+    const blobRes = await fetch(sourceUrl);
     if (!blobRes.ok) return null;
     const blob = await blobRes.blob();
     if (!blob || blob.size === 0 || blob.size > MAX_SYNC_MEDIA_BYTES) {
@@ -94,10 +206,10 @@ async function uploadBlobMediaForSync(
     }
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 90000);
     try {
       const headers: Record<string, string> = {
-        'Content-Type': blob.type || 'video/mp4',
+        'Content-Type': blob.type || fallbackMime,
       };
       const extHint = (fileFormat || '').split(/[·\s/]/)[0]?.trim();
       if (extHint) {
@@ -124,16 +236,22 @@ async function uploadBlobMediaForSync(
   }
 }
 
-function sanitizePostForTransport(post: VideoPost, uploadedMediaPath?: string | null): VideoPost {
+function sanitizePostForTransport(
+  post: VideoPost,
+  uploadedMediaPath?: string | null,
+  uploadedPosterPath?: string | null
+): VideoPost {
   const safePosterUrl =
-    post.posterUrl && !post.posterUrl.startsWith('blob:') ? post.posterUrl : undefined;
+    uploadedPosterPath ||
+    (post.posterUrl && !post.posterUrl.startsWith('blob:') ? post.posterUrl : undefined);
 
   if (uploadedMediaPath) {
+    const isUploadedImage = post.mediaType === 'image' || isImageUrlOnly(uploadedMediaPath);
     return {
       ...post,
       mediaUrl: uploadedMediaPath,
       posterUrl: safePosterUrl,
-      mediaType: 'video',
+      mediaType: isUploadedImage ? 'image' : 'video',
     };
   }
 
@@ -150,26 +268,16 @@ function sanitizePostForTransport(post: VideoPost, uploadedMediaPath?: string | 
   };
 }
 
-const __SYNC_COOLDOWN_MS__ = 60000;
-function __getSyncCooldownUntil__(): number {
-  const w = typeof window !==  undefined  ? (window as any) : null;
-  return w && typeof w.__SARI_SYNC_COOLDOWN_UNTIL__ ===  number  ? w.__SARI_SYNC_COOLDOWN_UNTIL__ : 0;
-}
-function __tripSyncCooldown__(): void {
-  const w = typeof window !==  undefined  ? (window as any) : null;
-  if (w) w.__SARI_SYNC_COOLDOWN_UNTIL__ = Date.now() + __SYNC_COOLDOWN_MS__;
-}
-function __isSyncCoolingDown__(): boolean {
-  return Date.now() < __getSyncCooldownUntil__();
-}
 export async function fetchSharedFeed(): Promise<SharedFeedSnapshot | null> {
   try {
     const res = await fetch(apiUrl('/api/sync/feed'), { cache: 'no-store' });
     if (!res.ok) return null;
     const raw = (await res.json()) as SharedFeedSnapshot;
+    const hydratedPosts = Array.isArray(raw.posts) ? raw.posts.map(hydrateSharedPostUrls) : [];
+    writeCachedCloudPosts(hydratedPosts);
     return {
       ...raw,
-      posts: Array.isArray(raw.posts) ? raw.posts.map(hydrateSharedPostUrls) : [],
+      posts: hydratedPosts,
     };
   } catch {
     return null;
@@ -178,23 +286,143 @@ export async function fetchSharedFeed(): Promise<SharedFeedSnapshot | null> {
 
 export async function publishSharedPost(post: VideoPost): Promise<VideoPost | null> {
   try {
-    const uploadedPath =
-      post.mediaType === 'video' && post.mediaUrl.startsWith('blob:')
-        ? await uploadBlobMediaForSync(post.mediaUrl, post.fileFormat)
-        : null;
+    const fallbackMime =
+      post.mediaType === 'image' ? 'image/jpeg' : 'video/mp4';
+    const mediaExtHint =
+      post.mediaType === 'image' ? 'jpg' : post.fileFormat || 'mp4';
 
-    const payload = sanitizePostForTransport(post, uploadedPath);
+    const [uploadedMediaPath, uploadedPosterPath] = await Promise.all([
+      uploadMediaForSync(post.mediaUrl, mediaExtHint, fallbackMime),
+      post.posterUrl && (post.posterUrl.startsWith('blob:') || post.posterUrl.startsWith('data:image/'))
+        ? uploadMediaForSync(post.posterUrl, 'jpg', 'image/jpeg')
+        : Promise.resolve(null),
+    ]);
+
+    let preparedAudioEng = post.audioEngineering;
+    if (preparedAudioEng) {
+      const nextVoiceoverTracks = Array.isArray(preparedAudioEng.voiceoverTracks)
+        ? (
+            await Promise.all(
+              preparedAudioEng.voiceoverTracks.map(async (track) => {
+                if (!track.audioUrl?.startsWith('blob:') && !track.audioUrl?.startsWith('data:')) {
+                  return track;
+                }
+                const uploadedUrl = await uploadMediaForSync(track.audioUrl, 'weba', 'audio/webm');
+                if (!uploadedUrl && track.audioUrl.startsWith('blob:')) return null;
+                return {
+                  ...track,
+                  audioUrl: uploadedUrl || track.audioUrl,
+                };
+              })
+            )
+          ).filter((t): t is NonNullable<typeof t> => t !== null)
+        : preparedAudioEng.voiceoverTracks;
+
+      const nextAudioLayers = Array.isArray(preparedAudioEng.audioLayers)
+        ? await Promise.all(
+            preparedAudioEng.audioLayers.map(async (layer) => {
+              if (!layer.audioUrl?.startsWith('blob:') && !layer.audioUrl?.startsWith('data:')) {
+                return layer;
+              }
+              const uploadedUrl = await uploadMediaForSync(layer.audioUrl, 'mp3', 'audio/mpeg');
+              return {
+                ...layer,
+                audioUrl: uploadedUrl || (layer.audioUrl.startsWith('blob:') ? undefined : layer.audioUrl),
+              };
+            })
+          )
+        : preparedAudioEng.audioLayers;
+
+      preparedAudioEng = {
+        ...preparedAudioEng,
+        voiceoverTracks: nextVoiceoverTracks,
+        audioLayers: nextAudioLayers,
+      };
+    }
+
+    const postWithAudio = preparedAudioEng
+      ? { ...post, audioEngineering: preparedAudioEng }
+      : post;
+    const payload = sanitizePostForTransport(
+      postWithAudio,
+      uploadedMediaPath,
+      uploadedPosterPath
+    );
+
     const res = await fetch(apiUrl('/api/sync/posts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ post: payload }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      enqueuePendingSyncPost(payload);
+      return null;
+    }
     const data = (await res.json()) as { ok?: boolean; post?: VideoPost };
-    return data?.post ? hydrateSharedPostUrls(data.post) : null;
-  } catch {
-    // Offline fallback stays in local state
+    if (data?.post) {
+      removePendingSyncPost(post.id);
+      return hydrateSharedPostUrls(data.post);
+    }
     return null;
+  } catch {
+    enqueuePendingSyncPost(post);
+    return null;
+  }
+}
+
+export async function flushPendingSharedPosts(): Promise<VideoPost[]> {
+  const queue = readPendingSyncQueue();
+  if (queue.length === 0) return [];
+  const synced: VideoPost[] = [];
+  for (const item of queue) {
+    try {
+      const res = await fetch(apiUrl('/api/sync/posts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ post: item }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; post?: VideoPost };
+        removePendingSyncPost(item.id);
+        if (data?.post) {
+          synced.push(hydrateSharedPostUrls(data.post));
+        }
+      }
+    } catch {
+      // Keep remaining items in queue for next reconnect
+      break;
+    }
+  }
+  return synced;
+}
+
+export async function updateSharedPost(
+  postId: string,
+  patch: Partial<VideoPost>
+): Promise<void> {
+  try {
+    await fetch(apiUrl(`/api/sync/posts/${encodeURIComponent(postId)}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patch }),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function registerSharedUser(
+  user: SharedSyncUserPayload
+): Promise<boolean> {
+  try {
+    const res = await fetch(apiUrl('/api/sync/users'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(user),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -215,9 +443,13 @@ export async function syncSharedPostComment(
   comment: CommentItem
 ): Promise<void> {
   try {
+    const uploadedAudio =
+      comment.audioUrl && (comment.audioUrl.startsWith('blob:') || comment.audioUrl.startsWith('data:'))
+        ? await uploadMediaForSync(comment.audioUrl, 'weba', 'audio/webm')
+        : null;
     const safeComment: CommentItem = {
       ...comment,
-      audioUrl: comment.audioUrl?.startsWith('blob:') ? undefined : comment.audioUrl,
+      audioUrl: uploadedAudio || (comment.audioUrl?.startsWith('blob:') ? undefined : comment.audioUrl),
     };
     await fetch(apiUrl(`/api/sync/posts/${encodeURIComponent(postId)}/comments`), {
       method: 'POST',
@@ -230,6 +462,7 @@ export async function syncSharedPostComment(
 }
 
 export async function deleteSharedPost(postId: string): Promise<void> {
+  removePendingSyncPost(postId);
   try {
     await fetch(apiUrl(`/api/sync/posts/${encodeURIComponent(postId)}`), {
       method: 'DELETE',
@@ -293,7 +526,7 @@ export function subscribeSharedSyncEvents(
         try {
           const parsed = JSON.parse(msg.data) as SharedSyncEvent;
           if (parsed && typeof parsed === 'object' && 'type' in parsed) {
-            if (parsed.type === 'post_created' && parsed.post) {
+            if ((parsed.type === 'post_created' || parsed.type === 'post_updated') && parsed.post) {
               onEvent({
                 ...parsed,
                 post: hydrateSharedPostUrls(parsed.post),

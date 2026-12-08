@@ -566,8 +566,49 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  useEffect(() => {
+    const onHardwareBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (isEditProfileOpen) {
+        e.preventDefault();
+        setIsEditProfileOpen(false);
+        return;
+      }
+      if (referenceSectorId) {
+        e.preventDefault();
+        setReferenceSectorId(null);
+        return;
+      }
+      if (isSessionPopoverOpen) {
+        e.preventDefault();
+        setIsSessionPopoverOpen(false);
+        return;
+      }
+      if (profileReelList) {
+        e.preventDefault();
+        stopProfileReelAudio(true);
+        setProfileReelList(null);
+        onProfileReelWatchingChange?.(false);
+        return;
+      }
+      if (activeSubTab !== 'videos') {
+        e.preventDefault();
+        setActiveSubTab('videos');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [
+    isEditProfileOpen,
+    referenceSectorId,
+    isSessionPopoverOpen,
+    profileReelList,
+    activeSubTab,
+    onProfileReelWatchingChange,
+  ]);
+
   return (
-    <div className="w-full h-full bg-neutral-950 text-white overflow-y-auto no-scrollbar pb-24 select-none relative">
+    <div className="w-full h-full bg-neutral-950 text-white overflow-y-auto no-scrollbar pb-24 relative">
       {/* Toast */}
       {toastMessage && (
         <div className="sticky top-14 left-4 right-4 z-40 mx-4 p-2.5 bg-neutral-900/95 border border-cyan-500 rounded-xl text-center text-xs font-bold text-cyan-300 shadow-xl animate-in fade-in">
