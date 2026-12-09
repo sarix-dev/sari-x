@@ -1751,7 +1751,6 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                             window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180);
                           }}
                           placeholder={`اكتب ردك السريع على ${n.user}...`}
-                          autoFocus
                           className="flex-1 bg-neutral-950 text-white placeholder-neutral-500 text-xs rounded-xl px-3 py-2 border border-neutral-800 focus:outline-hidden focus:border-cyan-500"
                         />
                         <button

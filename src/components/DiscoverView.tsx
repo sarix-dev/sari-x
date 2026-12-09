@@ -68,6 +68,53 @@ const MarketImage: React.FC<MarketImageProps> = ({ src, alt, className = '' }) =
   );
 };
 
+const MarketPulseBanner: React.FC<{
+  activeCatLabel: string;
+  totalCount: number;
+  messages: string[];
+}> = React.memo(({ activeCatLabel, totalCount, messages }) => {
+  const [pulseIndex, setPulseIndex] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setPulseIndex((prev) => (prev + 1) % 3);
+    }, 3800);
+    return () => clearInterval(interval);
+  }, []);
+
+  const headline = messages[pulseIndex % Math.max(1, messages.length)] || '';
+
+  return (
+    <div className="px-3">
+      <div className="px-3 py-2 rounded-2xl bg-neutral-900/85 border border-cyan-500/30 shadow-md flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="relative flex h-2 w-2 shrink-0">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px]">
+              <span className="font-black text-cyan-300 shrink-0">نبض السوق الفوري</span>
+              <span className="text-neutral-600">·</span>
+              <span className="text-amber-300 font-bold truncate">
+                {activeCatLabel}
+              </span>
+            </div>
+            <p className="text-[10px] text-neutral-300 truncate mt-0.5 transition-all">
+              {headline}
+            </p>
+          </div>
+        </div>
+        <div className="shrink-0 text-left">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-950/70 border border-cyan-500/30 text-[9px] font-black text-cyan-300 font-mono">
+            {totalCount} عرض
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 const ProductCardSkeleton: React.FC = () => (
   <div className="rounded-2xl bg-neutral-900/80 border border-neutral-800/80 overflow-hidden flex flex-col justify-between animate-pulse">
     <div className="relative aspect-4/3 bg-neutral-800/90">
@@ -119,9 +166,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const scrollIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gridTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Market Pulse ticker index
-  const [pulseIndex, setPulseIndex] = useState(0);
-
   // Product Details Modal & Interactive Features
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [previewMode, setPreviewMode] = useState<'standard' | 'realistic'>('standard');
@@ -165,6 +209,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     { id: 'all', name: 'الكل', icon: 'fa-solid fa-border-all' },
     { id: 'cars', name: 'السيارات والمركبات', icon: 'fa-solid fa-car-side' },
     { id: 'electronics', name: 'الإلكترونيات وتقنية', icon: 'fa-solid fa-mobile-screen-button' },
+    { id: 'medical', name: 'أجهزة طبية', icon: 'fa-solid fa-kit-medical' },
     { id: 'watches', name: 'ساعات ومجوهرات', icon: 'fa-solid fa-clock' },
     { id: 'fashion', name: 'أزياء وعطور', icon: 'fa-solid fa-shirt' },
     { id: 'parts', name: 'قطع وإكسسوارات', icon: 'fa-solid fa-gears' },
@@ -191,13 +236,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     window.addEventListener(SARI_MARKET_OFFERS_UPDATED_EVENT, syncOffers);
     window.addEventListener('storage', syncOffers);
 
-    const interval = setInterval(() => {
-      setPulseIndex((prev) => (prev + 1) % 3);
-    }, 3800);
     return () => {
       window.removeEventListener(SARI_MARKET_OFFERS_UPDATED_EVENT, syncOffers);
       window.removeEventListener('storage', syncOffers);
-      clearInterval(interval);
       if (scrollIdleTimerRef.current) clearTimeout(scrollIdleTimerRef.current);
       if (gridTransitionTimerRef.current) clearTimeout(gridTransitionTimerRef.current);
     };
@@ -389,9 +430,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       totalCount: sourceList.length,
       availableCount,
       minPrice,
-      headline: messages[pulseIndex % messages.length],
+      messages,
     };
-  }, [allMarketProducts, filteredProducts, selectedCategory, pulseIndex]);
+  }, [allMarketProducts, filteredProducts, selectedCategory]);
 
   // Products pool for active category & latest 3 offers
   const activeCategoryProducts = useMemo(() => {
@@ -719,34 +760,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             </div>
           </div>
 
-          {/* Instant Market Pulse Indicator (نبض السوق الفوري) */}
-          <div className="px-3">
-            <div className="px-3 py-2 rounded-2xl bg-neutral-900/85 border border-cyan-500/30 shadow-md flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="relative flex h-2 w-2 shrink-0">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[10px]">
-                    <span className="font-black text-cyan-300 shrink-0">نبض السوق الفوري</span>
-                    <span className="text-neutral-600">·</span>
-                    <span className="text-amber-300 font-bold truncate">
-                      {marketPulse.activeCatLabel}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-neutral-300 truncate mt-0.5 transition-all">
-                    {marketPulse.headline}
-                  </p>
-                </div>
-              </div>
-              <div className="shrink-0 text-left">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-950/70 border border-cyan-500/30 text-[9px] font-black text-cyan-300 font-mono">
-                  {marketPulse.totalCount} عرض
-                </span>
-              </div>
-            </div>
-          </div>
+          {/* Instant Market Pulse Indicator (Isolated Ticker) */}
+          <MarketPulseBanner
+            activeCatLabel={marketPulse.activeCatLabel}
+            totalCount={marketPulse.totalCount}
+            messages={marketPulse.messages}
+          />
 
           {/* Condition & Sort Filter Bar */}
           <div className="px-3 space-y-2">

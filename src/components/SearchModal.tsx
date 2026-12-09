@@ -82,7 +82,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             <input
               type="search"
               enterKeyHint="search"
-              autoFocus
+              autoComplete="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {

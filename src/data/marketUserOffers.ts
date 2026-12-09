@@ -7,6 +7,7 @@ export const SARI_MARKET_OFFERS_UPDATED_EVENT = 'sari_market_offers_updated';
 export type MerchantOfferSectorId =
   | 'automotive'
   | 'electronics'
+  | 'medical'
   | 'parts_gear'
   | 'retail_stores'
   | 'services_biz'
@@ -26,6 +27,11 @@ export const SECTOR_TO_PRODUCT_CATEGORY: Record<
     category: 'electronics',
     label: 'الإلكترونيات وتقنية',
     image: '/src/assets/images/clean_tech_smartphone_1795292280893.jpg',
+  },
+  medical: {
+    category: 'medical',
+    label: 'أجهزة طبية',
+    image: '/src/assets/images/medical_bp_monitor_1796819536493.jpg',
   },
   parts_gear: {
     category: 'parts',

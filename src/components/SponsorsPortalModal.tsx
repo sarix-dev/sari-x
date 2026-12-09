@@ -492,6 +492,97 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
     },
   ]);
 
+  // Hydrate previously published GPS-verified merchant offers into showcase on mount & listen for updates
+  useEffect(() => {
+    const syncGpsAndOffers = () => {
+      setVerifiedStoreGpsMap((prev) => ({ ...prev, ...readVerifiedStoreLocations() }));
+      const stored = readPublishedMarketOffers();
+      if (stored.length === 0) return;
+      setVehicles((prev) => {
+        const existingIds = new Set(prev.map((v) => v.id));
+        const mapped: VehicleProduct[] = stored
+          .filter((p) => !existingIds.has(p.id))
+          .map((p) => ({
+            id: p.id,
+            marketSector: 'custom' as OpenMarketSectorId,
+            brandNameArabic: p.categoryLabel,
+            dealerName: `${p.seller.name} — ${SUBSCRIBER_TRUST_BADGE}`,
+            fieldVerified: p.seller.fieldVerified,
+            gpsVerification: p.seller.gpsVerification,
+            model: p.title,
+            year: '2026',
+            image: p.image,
+            priceSAR: p.price,
+            engine: p.description,
+            horsepower: p.seller.phone || 'تواصل مباشر',
+            acceleration: p.categoryLabel,
+            topSpeed: 'نشط في ساري X',
+            exhaustSystem: 'إدارة مستقلة بالكامل عبر البوابة',
+            featuredBadge: p.seller.fieldVerified ? `${p.categoryLabel} · موثق ميدانياً` : p.categoryLabel,
+            brochureFileName: `SariX_Offer_${p.id.slice(-4)}.txt`,
+            dealershipLocation: p.city,
+          }));
+        return mapped.length > 0 ? [...mapped, ...prev] : prev;
+      });
+    };
+
+    syncGpsAndOffers();
+    window.addEventListener(SARI_MARKET_OFFERS_UPDATED_EVENT, syncGpsAndOffers);
+    return () => {
+      window.removeEventListener(SARI_MARKET_OFFERS_UPDATED_EVENT, syncGpsAndOffers);
+    };
+  }, []);
+
+  const customSectorLabels = useMemo(() => {
+    const builtIn = new Set(Object.values(OPEN_SECTOR_LABELS));
+    const discovered = new Set<string>();
+    vehicles.forEach((v) => {
+      if (v.brandNameArabic && !builtIn.has(v.brandNameArabic)) {
+        discovered.add(v.brandNameArabic);
+      }
+    });
+    savedSubscriptions.forEach((s) => {
+      if (s.sectorLabel && !builtIn.has(s.sectorLabel)) {
+        discovered.add(s.sectorLabel);
+      }
+    });
+    return Array.from(discovered);
+  }, [vehicles, savedSubscriptions]);
+
+  const filteredVehicles = useMemo(() => {
+    const q = showcaseSearchQuery.trim().toLowerCase();
+    return vehicles.filter((v) => {
+      const matchesSector =
+        brandFilter === 'all' ||
+        v.marketSector === brandFilter ||
+        v.brandNameArabic === brandFilter;
+      const matchesQuery =
+        !q ||
+        v.model.toLowerCase().includes(q) ||
+        v.dealerName.toLowerCase().includes(q) ||
+        v.brandNameArabic.toLowerCase().includes(q) ||
+        v.engine.toLowerCase().includes(q) ||
+        v.dealershipLocation.toLowerCase().includes(q);
+      return matchesSector && matchesQuery;
+    });
+  }, [vehicles, brandFilter, showcaseSearchQuery]);
+
+  const filteredSubscribers = useMemo(() => {
+    const q = directorySearchQuery.trim().toLowerCase();
+    return savedSubscriptions.filter((sub) => {
+      const matchesSector =
+        directorySectorFilter === 'all' || sub.sectorId === directorySectorFilter;
+      const matchesQuery =
+        !q ||
+        sub.companyName.toLowerCase().includes(q) ||
+        sub.sectorLabel.toLowerCase().includes(q) ||
+        sub.proposedOffers.toLowerCase().includes(q) ||
+        sub.bio.toLowerCase().includes(q) ||
+        sub.gateCode.toLowerCase().includes(q);
+      return matchesSector && matchesQuery;
+    });
+  }, [savedSubscriptions, directorySectorFilter, directorySearchQuery]);
+
   if (!isOpen) return null;
 
   const handleModalClose = () => {
@@ -734,97 +825,6 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
 
     setVehicles((prev) => [newOffer, ...prev]);
   };
-
-  // Hydrate previously published GPS-verified merchant offers into showcase on mount & listen for updates
-  useEffect(() => {
-    const syncGpsAndOffers = () => {
-      setVerifiedStoreGpsMap((prev) => ({ ...prev, ...readVerifiedStoreLocations() }));
-      const stored = readPublishedMarketOffers();
-      if (stored.length === 0) return;
-      setVehicles((prev) => {
-        const existingIds = new Set(prev.map((v) => v.id));
-        const mapped: VehicleProduct[] = stored
-          .filter((p) => !existingIds.has(p.id))
-          .map((p) => ({
-            id: p.id,
-            marketSector: 'custom' as OpenMarketSectorId,
-            brandNameArabic: p.categoryLabel,
-            dealerName: `${p.seller.name} — ${SUBSCRIBER_TRUST_BADGE}`,
-            fieldVerified: p.seller.fieldVerified,
-            gpsVerification: p.seller.gpsVerification,
-            model: p.title,
-            year: '2026',
-            image: p.image,
-            priceSAR: p.price,
-            engine: p.description,
-            horsepower: p.seller.phone || 'تواصل مباشر',
-            acceleration: p.categoryLabel,
-            topSpeed: 'نشط في ساري X',
-            exhaustSystem: 'إدارة مستقلة بالكامل عبر البوابة',
-            featuredBadge: p.seller.fieldVerified ? `${p.categoryLabel} · موثق ميدانياً` : p.categoryLabel,
-            brochureFileName: `SariX_Offer_${p.id.slice(-4)}.txt`,
-            dealershipLocation: p.city,
-          }));
-        return mapped.length > 0 ? [...mapped, ...prev] : prev;
-      });
-    };
-
-    syncGpsAndOffers();
-    window.addEventListener(SARI_MARKET_OFFERS_UPDATED_EVENT, syncGpsAndOffers);
-    return () => {
-      window.removeEventListener(SARI_MARKET_OFFERS_UPDATED_EVENT, syncGpsAndOffers);
-    };
-  }, []);
-
-  const customSectorLabels = useMemo(() => {
-    const builtIn = new Set(Object.values(OPEN_SECTOR_LABELS));
-    const discovered = new Set<string>();
-    vehicles.forEach((v) => {
-      if (v.brandNameArabic && !builtIn.has(v.brandNameArabic)) {
-        discovered.add(v.brandNameArabic);
-      }
-    });
-    savedSubscriptions.forEach((s) => {
-      if (s.sectorLabel && !builtIn.has(s.sectorLabel)) {
-        discovered.add(s.sectorLabel);
-      }
-    });
-    return Array.from(discovered);
-  }, [vehicles, savedSubscriptions]);
-
-  const filteredVehicles = useMemo(() => {
-    const q = showcaseSearchQuery.trim().toLowerCase();
-    return vehicles.filter((v) => {
-      const matchesSector =
-        brandFilter === 'all' ||
-        v.marketSector === brandFilter ||
-        v.brandNameArabic === brandFilter;
-      const matchesQuery =
-        !q ||
-        v.model.toLowerCase().includes(q) ||
-        v.dealerName.toLowerCase().includes(q) ||
-        v.brandNameArabic.toLowerCase().includes(q) ||
-        v.engine.toLowerCase().includes(q) ||
-        v.dealershipLocation.toLowerCase().includes(q);
-      return matchesSector && matchesQuery;
-    });
-  }, [vehicles, brandFilter, showcaseSearchQuery]);
-
-  const filteredSubscribers = useMemo(() => {
-    const q = directorySearchQuery.trim().toLowerCase();
-    return savedSubscriptions.filter((sub) => {
-      const matchesSector =
-        directorySectorFilter === 'all' || sub.sectorId === directorySectorFilter;
-      const matchesQuery =
-        !q ||
-        sub.companyName.toLowerCase().includes(q) ||
-        sub.sectorLabel.toLowerCase().includes(q) ||
-        sub.proposedOffers.toLowerCase().includes(q) ||
-        sub.bio.toLowerCase().includes(q) ||
-        sub.gateCode.toLowerCase().includes(q);
-      return matchesSector && matchesQuery;
-    });
-  }, [savedSubscriptions, directorySectorFilter, directorySearchQuery]);
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 backdrop-blur-md p-2 sm:p-4 select-none animate-in fade-in pointer-events-auto">

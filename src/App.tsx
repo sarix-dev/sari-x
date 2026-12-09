@@ -75,9 +75,14 @@ import {
   syncSharedPostLike,
   updateSharedPost,
 } from './services/sharedSyncService.ts';
+import {
+  flushSessionTimeSnapshot,
+  incrementSessionTimeTick,
+  readSessionTimeSnapshot,
+  resetSessionTimeSnapshot,
+} from './utils/sessionTimeTracker.ts';
 
 const SARI_PROFILE_STORAGE_KEY = 'sari_x_user_profile';
-const SARI_SESSION_TIME_STORAGE_KEY = 'sari_x_session_time_v1';
 const SARI_INTERACTION_BROADCAST_CHANNEL = 'sari_x_interactions_v1';
 const SARI_SUPER_READING_STORAGE_KEY = 'sari_x_super_reading_mode';
 
@@ -541,8 +546,8 @@ export default function App() {
         ...prev,
         name: session.displayName || prev.name,
         handle: nextHandle,
-        phone: session.phone,
-        email: session.email,
+        phone: session.phone || '',
+        email: session.email || '',
         verified: founderMatch ? true : prev.verified,
         badgeText: founderMatch ? 'VIP Founder' : 'عضو ساري X',
       };
@@ -552,13 +557,17 @@ export default function App() {
       };
       handleUpdateUserProfile(resolved);
       registerSharedUser({
-        phone: session.phone,
-        email: session.email,
+        phone: session.phone || '',
+        email: session.email || '',
         name: resolved.name,
         handle: resolved.handle,
         avatar: resolved.avatar,
       }).catch(() => {});
-      showFeedSyncMessage(`مرحباً ${resolved.name}، تم تفعيل حسابك ومزامنته ✓`);
+      const missingNotice =
+        !session.phone || !session.email
+          ? ' (تم الحفظ والتفعيل فوراً دون انتظار كود، ويمكنك استكمال الوسيلة الأخرى لاحقاً من الملف الشخصي)'
+          : '';
+      showFeedSyncMessage(`مرحباً ${resolved.name}، تم تفعيل حسابك ومزامنته ✓${missingNotice}`);
       syncFeedNowRef.current().catch(() => {});
     },
     [handleUpdateUserProfile, showFeedSyncMessage]
@@ -575,43 +584,13 @@ export default function App() {
     typeof document !== 'undefined' ? document.visibilityState !== 'visible' : false
   );
 
-  // Smart Session Time (App & Video Watch Time)
+  // Smart Session Time (Tracked in ref/module so root App never re-renders every 1s)
   const [isProfileReelPlaying, setIsProfileReelPlaying] = useState(false);
-  const [sessionTime, setSessionTime] = useState<{
-    appSeconds: number;
-    watchSeconds: number;
-    startedAt: number;
-  }>(() => {
-    try {
-      const saved = localStorage.getItem(SARI_SESSION_TIME_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<{
-          appSeconds: number;
-          watchSeconds: number;
-          startedAt: number;
-        }>;
-        if (typeof parsed.appSeconds === 'number' && typeof parsed.watchSeconds === 'number') {
-          return {
-            appSeconds: Math.max(0, Math.floor(parsed.appSeconds)),
-            watchSeconds: Math.max(0, Math.floor(parsed.watchSeconds)),
-            startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : Date.now(),
-          };
-        }
-      }
-    } catch {
-      // Ignore storage read error
-    }
-    return { appSeconds: 0, watchSeconds: 0, startedAt: Date.now() };
-  });
+  const initialSessionTimeSnapshot = useRef(readSessionTimeSnapshot());
+  const isWatchingVideoNowRef = useRef(false);
 
   const handleResetSessionTime = useCallback(() => {
-    const fresh = { appSeconds: 0, watchSeconds: 0, startedAt: Date.now() };
-    setSessionTime(fresh);
-    try {
-      localStorage.setItem(SARI_SESSION_TIME_STORAGE_KEY, JSON.stringify(fresh));
-    } catch {
-      // Ignore storage error
-    }
+    resetSessionTimeSnapshot();
   }, []);
 
   // Filtered feed for the 4 tabs: 'tech' | 'community' | 'following' | 'foryou'
@@ -676,26 +655,27 @@ export default function App() {
     !isSearchOpen &&
     !isCreateOpen;
   const isWatchingVideoNow = isWatchingMainFeed || isLiveStreamOpen || (activeTab === 'profile' && isProfileReelPlaying);
+  isWatchingVideoNowRef.current = isWatchingVideoNow;
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      setSessionTime((prev) => {
-        const next = {
-          appSeconds: prev.appSeconds + 1,
-          watchSeconds: isWatchingVideoNow ? prev.watchSeconds + 1 : prev.watchSeconds,
-          startedAt: prev.startedAt,
-        };
-        try {
-          localStorage.setItem(SARI_SESSION_TIME_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore storage quota error
-        }
-        return next;
-      });
+      incrementSessionTimeTick(isWatchingVideoNowRef.current);
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isWatchingVideoNow]);
+    const onVisibilityOrPageHide = () => {
+      if (document.visibilityState !== 'visible') {
+        flushSessionTimeSnapshot();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityOrPageHide);
+    window.addEventListener('pagehide', flushSessionTimeSnapshot);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityOrPageHide);
+      window.removeEventListener('pagehide', flushSessionTimeSnapshot);
+      flushSessionTimeSnapshot();
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'home' && currentVideo) {
@@ -1609,7 +1589,7 @@ export default function App() {
                 onResetToMyProfile={() => setViewingCreatorProfile(null)}
                 superReadingMode={superReadingMode}
                 onToggleSuperReadingMode={() => setSuperReadingMode((prev) => !prev)}
-                sessionTime={sessionTime}
+                sessionTime={initialSessionTimeSnapshot.current}
                 onResetSessionTime={handleResetSessionTime}
                 onProfileReelWatchingChange={setIsProfileReelPlaying}
                 onBack={() => {
@@ -1978,73 +1958,103 @@ export default function App() {
         </>
       )}
 
-      <SearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        videos={videos}
-        onSelectVideo={handleSelectVideo}
-      />
+      <ErrorBoundary
+        onReset={() => setIsSearchOpen(false)}
+        fallbackTitle="البحث الذكي — ساري X"
+      >
+        <SearchModal
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          videos={videos}
+          onSelectVideo={handleSelectVideo}
+        />
+      </ErrorBoundary>
 
-      <CreatePostModal
-        isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        userProfile={currentUserProfile}
-        onReturnHome={() => {
-          setIsCreateOpen(false);
-          setActiveTab('home');
-        }}
-        onPublish={handlePublishPost}
-        onOpenLiveStream={() => {
-          setIsCreateOpen(false);
-          setIsLiveStreamOpen(true);
-        }}
-      />
+      <ErrorBoundary
+        onReset={() => setIsCreateOpen(false)}
+        fallbackTitle="استوديو النشر — ساري X"
+      >
+        <CreatePostModal
+          isOpen={isCreateOpen}
+          onClose={() => setIsCreateOpen(false)}
+          userProfile={currentUserProfile}
+          onReturnHome={() => {
+            setIsCreateOpen(false);
+            setActiveTab('home');
+          }}
+          onPublish={handlePublishPost}
+          onOpenLiveStream={() => {
+            setIsCreateOpen(false);
+            setIsLiveStreamOpen(true);
+          }}
+        />
+      </ErrorBoundary>
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        onOpenMonetization={() => {
-          setIsSettingsOpen(false);
-          setIsMonetizationOpen(true);
-        }}
-        onOpenSponsorsPortal={(tab) => {
-          setIsSettingsOpen(false);
-          setSponsorsPortalTab(tab || 'onboarding');
-          setIsSponsorsPortalOpen(true);
-        }}
-        onOpenAuthPortal={() => {
-          setIsSettingsOpen(false);
-          setIsAuthModalOpen(true);
-        }}
-        userProfile={currentUserProfile}
-        onUpdateProfile={handleUpdateUserProfile}
-        videos={videos}
-        onDeleteVideo={handleDeleteVideo}
-        themeMode={themeMode}
-        onChangeThemeMode={setThemeMode}
-        superReadingMode={superReadingMode}
-        onToggleSuperReadingMode={() => setSuperReadingMode((prev) => !prev)}
-      />
+      <ErrorBoundary
+        onReset={() => setIsSettingsOpen(false)}
+        fallbackTitle="الإعدادات والخصوصية — ساري X"
+      >
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          onOpenMonetization={() => {
+            setIsSettingsOpen(false);
+            setIsMonetizationOpen(true);
+          }}
+          onOpenSponsorsPortal={(tab) => {
+            setIsSettingsOpen(false);
+            setSponsorsPortalTab(tab || 'onboarding');
+            setIsSponsorsPortalOpen(true);
+          }}
+          onOpenAuthPortal={() => {
+            setIsSettingsOpen(false);
+            setIsAuthModalOpen(true);
+          }}
+          userProfile={currentUserProfile}
+          onUpdateProfile={handleUpdateUserProfile}
+          videos={videos}
+          onDeleteVideo={handleDeleteVideo}
+          themeMode={themeMode}
+          onChangeThemeMode={setThemeMode}
+          superReadingMode={superReadingMode}
+          onToggleSuperReadingMode={() => setSuperReadingMode((prev) => !prev)}
+        />
+      </ErrorBoundary>
 
       {!showSplash && (!authSession || isAuthModalOpen) && (
-        <AuthPortalModal
-          isOpen={true}
-          isRequired={!authSession}
-          initialSession={authSession}
-          onAuthenticated={handleAuthCompleted}
-          onClose={() => setIsAuthModalOpen(false)}
-        />
+        <ErrorBoundary
+          onReset={() => setIsAuthModalOpen(false)}
+          fallbackTitle="بوابة الدخول — ساري X"
+        >
+          <AuthPortalModal
+            isOpen={true}
+            isRequired={!authSession}
+            initialSession={authSession}
+            onAuthenticated={handleAuthCompleted}
+            onClose={() => setIsAuthModalOpen(false)}
+          />
+        </ErrorBoundary>
       )}
 
-      <MonetizationModal
-        isOpen={isMonetizationOpen}
-        onClose={() => setIsMonetizationOpen(false)}
-      />
+      <ErrorBoundary
+        onReset={() => setIsMonetizationOpen(false)}
+        fallbackTitle="بوابة الأرباح — ساري X"
+      >
+        <MonetizationModal
+          isOpen={isMonetizationOpen}
+          onClose={() => setIsMonetizationOpen(false)}
+        />
+      </ErrorBoundary>
 
-      <LiveStreamModal
-        isOpen={isLiveStreamOpen}
-        onClose={() => setIsLiveStreamOpen(false)}
-      />
+      <ErrorBoundary
+        onReset={() => setIsLiveStreamOpen(false)}
+        fallbackTitle="البث المباشر — ساري X"
+      >
+        <LiveStreamModal
+          isOpen={isLiveStreamOpen}
+          onClose={() => setIsLiveStreamOpen(false)}
+        />
+      </ErrorBoundary>
 
       {isSponsorsPortalOpen && (
         <ErrorBoundary

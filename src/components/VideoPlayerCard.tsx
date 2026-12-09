@@ -1739,7 +1739,7 @@ export const VideoPlayerCard: React.FC<VideoPlayerCardProps> = ({
                   loop
                   muted={!isPlayingAudio || effectivePaused || audioMix.isOriginalMuted || blockedByAutoplay}
                   playsInline
-                  preload={video.mediaUrl.startsWith('blob:') ? 'auto' : mediaPreloadStrategy === 'metadata' ? 'auto' : mediaPreloadStrategy}
+                  preload={video.mediaUrl.startsWith('blob:') ? 'auto' : mediaPreloadStrategy}
                   data-video-quality={effectiveVideoQuality}
                   onLoadedMetadata={(e) => {
                     const el = e.currentTarget;

@@ -297,6 +297,7 @@ export type ProductCategory =
   | 'all'
   | 'cars'
   | 'electronics'
+  | 'medical'
   | 'watches'
   | 'fashion'
   | 'parts'

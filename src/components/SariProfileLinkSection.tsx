@@ -243,15 +243,15 @@ export const SariProfileLinkSection: React.FC<SariProfileLinkSectionProps> = ({
         youtube: normalized.youtube,
         twitter: normalized.twitterX,
         tiktok: normalized.tiktok,
-        phone: normalized.contactPhone || profile.phone,
-        email: normalized.contactEmail || profile.email,
+        phone: normalized.contactPhone,
+        email: normalized.contactEmail.toLowerCase(),
       });
     }
 
     if (newEntries.length > 0) {
       setAuditLog((prev) => [...newEntries, ...prev.slice(0, 24)]);
       setFeedback({
-        text: `تم (${newEntries.length}) حركة ربط/تحديث وتوثيقها في سجل الحركات.`,
+        text: `تم (${newEntries.length}) حركة ربط/تحديث وتوثيقها في سجل الحركات فوراً.`,
       });
     } else {
       setFeedback({
@@ -271,9 +271,10 @@ export const SariProfileLinkSection: React.FC<SariProfileLinkSectionProps> = ({
       </div>
 
       <div>
-        <label className="block text-zinc-300 font-bold mb-1">رقم الهاتف المرتبط بالحساب:</label>
+        <label className="block text-zinc-300 font-bold mb-1">رقم الجوال المرتبط (اختياري):</label>
         <input
           type="tel"
+          inputMode="tel"
           value={draft.contactPhone}
           onChange={(e) => setDraft((p) => ({ ...p, contactPhone: e.target.value }))}
           placeholder="مثال: 77XXXXXXXX"
@@ -282,9 +283,11 @@ export const SariProfileLinkSection: React.FC<SariProfileLinkSectionProps> = ({
       </div>
 
       <div>
-        <label className="block text-zinc-300 font-bold mb-1">البريد الإلكتروني المرتبط:</label>
+        <label className="block text-zinc-300 font-bold mb-1">البريد الإلكتروني المرتبط (اختياري):</label>
         <input
           type="email"
+          inputMode="email"
+          dir="ltr"
           value={draft.contactEmail}
           onChange={(e) => setDraft((p) => ({ ...p, contactEmail: e.target.value }))}
           placeholder="example@domain.com"

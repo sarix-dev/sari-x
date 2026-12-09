@@ -112,10 +112,22 @@ interface SharedLiveCommentStore {
   createdAt: number;
 }
 
+interface SharedUserRecord {
+  id: string;
+  phone: string;
+  email: string;
+  name: string;
+  handle: string;
+  avatar?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 interface SharedSyncStore {
   posts: Array<Record<string, unknown> & { id: string }>;
   deletedIds: string[];
   interactions: Record<string, SharedPostStatsStore>;
+  users: SharedUserRecord[];
   live: {
     isActive: boolean;
     title: string;
@@ -127,13 +139,47 @@ interface SharedSyncStore {
   };
 }
 
-const SHARED_SYNC_PATH = path.join(os.tmpdir(), "sari-x-shared-sync.json");
-const SHARED_MEDIA_DIR = path.join(os.tmpdir(), "sari-x-media");
+function resolvePersistentDataDir(): string {
+  const candidates = [
+    process.env.SARI_DATA_DIR?.trim(),
+    path.join(__dirname, ".sari-data"),
+    path.join(os.tmpdir(), "sari-x-data"),
+  ].filter((c): c is string => Boolean(c));
+
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // Try next storage directory candidate
+    }
+  }
+  return os.tmpdir();
+}
+
+const PERSISTENT_DATA_DIR = resolvePersistentDataDir();
+const SHARED_SYNC_PATH = path.join(PERSISTENT_DATA_DIR, "sari-x-shared-sync.json");
+const SHARED_MEDIA_DIR = path.join(PERSISTENT_DATA_DIR, "media");
+const LEGACY_SHARED_SYNC_PATH = path.join(os.tmpdir(), "sari-x-shared-sync.json");
+const LEGACY_SHARED_MEDIA_DIR = path.join(os.tmpdir(), "sari-x-media");
 
 try {
   fs.mkdirSync(SHARED_MEDIA_DIR, { recursive: true });
+  if (!fs.existsSync(SHARED_SYNC_PATH) && fs.existsSync(LEGACY_SHARED_SYNC_PATH)) {
+    fs.copyFileSync(LEGACY_SHARED_SYNC_PATH, SHARED_SYNC_PATH);
+  }
+  if (fs.existsSync(LEGACY_SHARED_MEDIA_DIR)) {
+    for (const file of fs.readdirSync(LEGACY_SHARED_MEDIA_DIR)) {
+      const src = path.join(LEGACY_SHARED_MEDIA_DIR, file);
+      const dst = path.join(SHARED_MEDIA_DIR, file);
+      if (!fs.existsSync(dst) && fs.statSync(src).isFile()) {
+        fs.copyFileSync(src, dst);
+      }
+    }
+  }
 } catch {
-  // Non-fatal if temp media directory creation is restricted
+  // Non-fatal if legacy migration fails
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -188,6 +234,7 @@ function createDefaultSyncStore(): SharedSyncStore {
     posts: [],
     deletedIds: [],
     interactions: {},
+    users: [],
     live: {
       isActive: false,
       title: "بث ساري X المباشر",
@@ -208,6 +255,7 @@ function loadSharedSyncStore(): SharedSyncStore {
         posts: Array.isArray(raw.posts) ? raw.posts : [],
         deletedIds: Array.isArray(raw.deletedIds) ? raw.deletedIds : [],
         interactions: raw.interactions && typeof raw.interactions === "object" ? raw.interactions : {},
+        users: Array.isArray(raw.users) ? raw.users : [],
         live:
           raw.live && typeof raw.live === "object"
             ? {
@@ -233,9 +281,12 @@ const sseClients = new Set<Response>();
 
 function persistSharedSyncStore(): void {
   try {
-    fs.writeFileSync(SHARED_SYNC_PATH, JSON.stringify(sharedStore), "utf-8");
+    fs.mkdirSync(PERSISTENT_DATA_DIR, { recursive: true });
+    const tmpPath = `${SHARED_SYNC_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(sharedStore), "utf-8");
+    fs.renameSync(tmpPath, SHARED_SYNC_PATH);
   } catch {
-    // Non-fatal if /tmp write fails
+    // Non-fatal if persistence write fails
   }
 }
 
@@ -431,7 +482,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-Requested-With, X-File-Ext, Range"
+      "Content-Type, Authorization, X-Requested-With, X-File-Ext, Range, Cache-Control, Pragma"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -443,14 +494,16 @@ async function startServer() {
     }
     next();
   });
-  app.use(express.json({ limit: "25mb" }));
+  app.use(express.json({ limit: "30mb" }));
 
   app.get("/api/health", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       ok: true,
       service: "sari-x-server",
       serverTime: Date.now(),
       sharedPostsCount: sharedStore.posts.length,
+      registeredUsersCount: sharedStore.users.length,
     });
   });
 
@@ -479,6 +532,7 @@ async function startServer() {
     const excludedDirs = new Set([
       "node_modules",
       ".aistudio",
+      ".sari-data",
       "dist",
       ".git",
       "android/app/build",
@@ -656,12 +710,83 @@ async function startServer() {
   });
 
   app.get("/api/sync/feed", (_req: Request, res: Response) => {
-    res.json(sharedStore);
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.json({
+      posts: sharedStore.posts,
+      deletedIds: sharedStore.deletedIds,
+      interactions: sharedStore.interactions,
+      live: sharedStore.live,
+      serverTime: Date.now(),
+    });
+  });
+
+  app.get("/api/sync/users", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      users: sharedStore.users.map((u) => ({
+        id: u.id,
+        name: u.name,
+        handle: u.handle,
+        avatar: u.avatar,
+        updatedAt: u.updatedAt,
+      })),
+    });
+  });
+
+  app.post("/api/sync/users", (req: Request, res: Response) => {
+    const body = req.body as Partial<SharedUserRecord> | undefined;
+    const phone = typeof body?.phone === "string" ? body.phone.trim() : "";
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (!phone && !email) {
+      res.status(400).json({ error: "PHONE_OR_EMAIL_REQUIRED" });
+      return;
+    }
+
+    const now = Date.now();
+    const existingIdx = sharedStore.users.findIndex(
+      (u) => (phone && u.phone === phone) || (email && u.email === email)
+    );
+    const existing = existingIdx >= 0 ? sharedStore.users[existingIdx] : undefined;
+    const nextRecord: SharedUserRecord = {
+      id:
+        existing
+          ? existing.id
+          : typeof body?.id === "string" && body.id.trim()
+          ? body.id.trim()
+          : `usr-${now}`,
+      phone: phone || existing?.phone || "",
+      email: email || existing?.email || "",
+      name:
+        typeof body?.name === "string" && body.name.trim()
+          ? body.name.trim().slice(0, 60)
+          : existingIdx >= 0
+          ? sharedStore.users[existingIdx].name
+          : "عضو ساري X",
+      handle:
+        typeof body?.handle === "string" && body.handle.trim()
+          ? body.handle.trim().replace(/^@/, "").slice(0, 40)
+          : existingIdx >= 0
+          ? sharedStore.users[existingIdx].handle
+          : `SariX_${now.toString().slice(-4)}`,
+      avatar: typeof body?.avatar === "string" ? body.avatar : undefined,
+      createdAt: existingIdx >= 0 ? sharedStore.users[existingIdx].createdAt : now,
+      updatedAt: now,
+    };
+
+    if (existingIdx >= 0) {
+      sharedStore.users[existingIdx] = nextRecord;
+    } else {
+      sharedStore.users = [nextRecord, ...sharedStore.users].slice(0, 500);
+    }
+    persistSharedSyncStore();
+    res.json({ ok: true, user: nextRecord });
   });
 
   app.post(
     "/api/sync/media",
-    express.raw({ type: "*/*", limit: "50mb" }),
+    express.raw({ type: "*/*", limit: "60mb" }),
     (req: Request, res: Response) => {
       const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : null;
       if (!bodyBuffer || bodyBuffer.length === 0) {
@@ -793,15 +918,43 @@ async function startServer() {
       res.status(400).json({ error: "INVALID_POST" });
       return;
     }
-    const cleanPost = { ...post, id: post.id.trim() };
+    const cleanPost = {
+      ...post,
+      id: post.id.trim(),
+      syncedAt: Date.now(),
+    };
     sharedStore.deletedIds = sharedStore.deletedIds.filter((id) => id !== cleanPost.id);
     sharedStore.posts = [
       cleanPost,
       ...sharedStore.posts.filter((p) => p.id !== cleanPost.id),
-    ].slice(0, 80);
+    ].slice(0, 250);
     persistSharedSyncStore();
     broadcastSyncEvent({ type: "post_created", post: cleanPost });
     res.json({ ok: true, post: cleanPost });
+  });
+
+  app.patch("/api/sync/posts/:id", (req: Request, res: Response) => {
+    const postId = String(req.params.id || "").trim();
+    const patch = req.body?.patch as Record<string, unknown> | undefined;
+    if (!postId || !patch || typeof patch !== "object") {
+      res.status(400).json({ error: "INVALID_POST_PATCH" });
+      return;
+    }
+    const idx = sharedStore.posts.findIndex((p) => p.id === postId);
+    if (idx === -1) {
+      res.status(404).json({ error: "POST_NOT_FOUND" });
+      return;
+    }
+    const updated = {
+      ...sharedStore.posts[idx],
+      ...patch,
+      id: postId,
+      updatedAt: Date.now(),
+    };
+    sharedStore.posts[idx] = updated;
+    persistSharedSyncStore();
+    broadcastSyncEvent({ type: "post_updated", post: updated });
+    res.json({ ok: true, post: updated });
   });
 
   app.post("/api/sync/posts/:id/like", (req: Request, res: Response) => {
@@ -1152,6 +1305,76 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== "production") {
+    const UPDATED_FILES_FOR_EXPORT = [
+      "vite.config.ts",
+      "capacitor.config.ts",
+      "server.ts",
+      "src/types.ts",
+      "src/App.tsx",
+      "src/utils/sessionTimeTracker.ts",
+      "src/components/SettingsModal.tsx",
+      "src/components/EditProfileModal.tsx",
+      "src/components/SponsorsPortalModal.tsx",
+      "src/components/AuthPortalModal.tsx",
+      "src/components/SariProfileLinkSection.tsx",
+      "src/components/ProfileView.tsx",
+      "src/components/SearchModal.tsx",
+      "src/components/MessagesView.tsx",
+      "src/components/VideoPlayerCard.tsx",
+      "src/components/DiscoverView.tsx",
+      "src/data/marketProducts.ts",
+      "src/data/marketUserOffers.ts",
+      "src/components/SariMerchantOfferModal.tsx",
+      "src/assets/images/medical_bp_monitor_1796819536493.jpg",
+      "src/assets/images/medical_oximeter_nebulizer_1796819536942.jpg",
+    ];
+
+    const buildPosixTarHeader = (relPath: string, size: number, mtimeMs: number): Buffer => {
+      const header = Buffer.alloc(512, 0);
+      header.write(relPath, 0, 100, "utf-8");
+      header.write("0000644\0", 100, 8, "ascii");
+      header.write("0000000\0", 108, 8, "ascii");
+      header.write("0000000\0", 116, 8, "ascii");
+      header.write(`${size.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+      header.write(`${Math.floor(mtimeMs / 1000).toString(8).padStart(11, "0")}\0`, 136, 12, "ascii");
+      header.fill(0x20, 148, 156);
+      header.write("0", 156, 1, "ascii");
+      header.write("ustar\0", 257, 6, "ascii");
+      header.write("00", 263, 2, "ascii");
+      let checksum = 0;
+      for (let i = 0; i < 512; i += 1) {
+        checksum += header[i];
+      }
+      header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+      return header;
+    };
+
+    app.get("/__dev-export-updates.tar.gz", (_req: Request, res: Response) => {
+      try {
+        const chunks: Buffer[] = [];
+        for (const relPath of UPDATED_FILES_FOR_EXPORT) {
+          const absPath = path.resolve(__dirname, relPath);
+          if (!fs.existsSync(absPath)) continue;
+          const stat = fs.statSync(absPath);
+          const content = fs.readFileSync(absPath);
+          chunks.push(buildPosixTarHeader(relPath, content.length, stat.mtimeMs));
+          chunks.push(content);
+          const remainder = content.length % 512;
+          if (remainder !== 0) {
+            chunks.push(Buffer.alloc(512 - remainder, 0));
+          }
+        }
+        chunks.push(Buffer.alloc(1024, 0));
+        const gz = zlib.gzipSync(Buffer.concat(chunks));
+        res.setHeader("Content-Type", "application/gzip");
+        res.setHeader("Content-Disposition", 'attachment; filename="sari-x-updates.tar.gz"');
+        res.setHeader("Cache-Control", "no-store");
+        res.send(gz);
+      } catch (err) {
+        res.status(500).json({ error: String(err) });
+      }
+    });
+
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: {

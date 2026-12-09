@@ -177,6 +177,7 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
             >
               <option value="automotive">السيارات والمركبات</option>
               <option value="electronics">الإلكترونيات والاتصالات</option>
+              <option value="medical">أجهزة طبية</option>
               <option value="parts_gear">التجهيزات والقطع</option>
               <option value="retail_stores">المتاجر والمنتجات</option>
               <option value="services_biz">الخدمات والأعمال</option>

@@ -191,20 +191,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
 
-  const [localProfile, setLocalProfile] = useState<UserProfile>(
-    userProfile || PRESET_ACCOUNTS[0].profile
-  );
+  const safeUserProfile: UserProfile = {
+    ...PRESET_ACCOUNTS[3].profile,
+    ...(userProfile || {}),
+    name: userProfile?.name || PRESET_ACCOUNTS[0].profile.name,
+    handle: userProfile?.handle || 'SariX_User',
+    phone: typeof userProfile?.phone === 'string' ? userProfile.phone : '',
+    email: typeof userProfile?.email === 'string' ? userProfile.email : '',
+    location: userProfile?.location || 'اليمن (Yemen)',
+  };
+
+  const [localProfile, setLocalProfile] = useState<UserProfile>(safeUserProfile);
 
   React.useEffect(() => {
     if (userProfile) {
-      setLocalProfile(userProfile);
+      setLocalProfile({
+        ...PRESET_ACCOUNTS[3].profile,
+        ...userProfile,
+        name: userProfile.name || 'عضو ساري X',
+        handle: userProfile.handle || 'SariX_User',
+        phone: typeof userProfile.phone === 'string' ? userProfile.phone : '',
+        email: typeof userProfile.email === 'string' ? userProfile.email : '',
+        location: userProfile.location || 'اليمن (Yemen)',
+      });
     }
   }, [userProfile]);
 
   const [savedPrefs] = useState<Record<string, any>>(() => {
     try {
       const raw = localStorage.getItem('sari_x_settings_prefs_v1');
-      return raw ? JSON.parse(raw) : {};
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     } catch {
       return {};
     }
@@ -609,6 +627,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     cacheSizeMb,
   ]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (isEditProfileOpen) {
+        e.preventDefault();
+        setIsEditProfileOpen(false);
+        return;
+      }
+      if (currentScreen !== 'main') {
+        e.preventDefault();
+        setCurrentScreen('main');
+      }
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen, isEditProfileOpen, currentScreen]);
+
   if (!isOpen) return null;
 
   const showToast = (msg: string) => {
@@ -711,24 +747,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       />
     </button>
   );
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onHardwareBack = (e: Event) => {
-      if (e.defaultPrevented) return;
-      if (isEditProfileOpen) {
-        e.preventDefault();
-        setIsEditProfileOpen(false);
-        return;
-      }
-      if (currentScreen !== 'main') {
-        e.preventDefault();
-        setCurrentScreen('main');
-      }
-    };
-    window.addEventListener('sari:hardware-back', onHardwareBack);
-    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
-  }, [isOpen, isEditProfileOpen, currentScreen]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-0 lg:p-4 animate-in fade-in">
@@ -2833,9 +2851,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {currentScreen === 'account_info' && (
             <div className="space-y-3 animate-in fade-in">
               <div className="p-4 rounded-2xl bg-neutral-900 border border-neutral-800 text-center space-y-2">
-                <img src={resolveUserAvatar(localProfile)} alt={localProfile.name} className="w-20 h-20 rounded-full object-cover object-center bg-neutral-950 border-2 border-cyan-400 mx-auto" />
-                <div className="text-sm font-black text-white">{localProfile.name}</div>
-                <div className="text-xs font-mono text-cyan-400">@{localProfile.handle}</div>
+                <img src={resolveUserAvatar(localProfile)} alt={localProfile.name || 'عضو ساري X'} className="w-20 h-20 rounded-full object-cover object-center bg-neutral-950 border-2 border-cyan-400 mx-auto" />
+                <div className="text-sm font-black text-white">{localProfile.name || 'عضو ساري X'}</div>
+                <div className="text-xs font-mono text-cyan-400">@{localProfile.handle || 'SariX_User'}</div>
                 <button
                   type="button"
                   onClick={() => setIsEditProfileOpen(true)}
@@ -2845,18 +2863,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
               <div className="bg-neutral-900 rounded-2xl border border-neutral-800 divide-y divide-neutral-800 text-xs">
-                <div className="p-3 flex justify-between">
-                  <span className="text-neutral-400">الهاتف</span>
-                  <span className="font-mono text-cyan-400">{localProfile.phone}</span>
+                <div className="p-3 flex items-center justify-between gap-2">
+                  <span className="text-neutral-400 shrink-0">رقم الجوال</span>
+                  <div className="text-left min-w-0">
+                    {localProfile.phone?.trim() ? (
+                      <>
+                        <span dir="ltr" className="font-mono text-cyan-400 block truncate">
+                          {localProfile.phone}
+                        </span>
+                        <span className="text-[10px] text-emerald-400 font-bold">
+                          محفوظ ومفعّل (دون انتظار SMS)
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[11px] font-bold text-amber-300">
+                        غير مضاف بعد (يمكن إضافته لاحقاً)
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="p-3 flex justify-between">
-                  <span className="text-neutral-400">البريد</span>
-                  <span className="font-mono text-white">{localProfile.email}</span>
+                <div className="p-3 flex items-center justify-between gap-2">
+                  <span className="text-neutral-400 shrink-0">البريد الإلكتروني</span>
+                  <div className="text-left min-w-0">
+                    {localProfile.email?.trim() ? (
+                      <>
+                        <span dir="ltr" className="font-mono text-white block truncate">
+                          {localProfile.email}
+                        </span>
+                        <span className="text-[10px] text-emerald-400 font-bold">
+                          محفوظ ومفعّل (دون انتظار رسالة بريدية)
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[11px] font-bold text-amber-300">
+                        غير مضاف بعد (يمكن إضافته لاحقاً)
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="p-3 flex justify-between">
+                <div className="p-3 flex justify-between gap-2">
                   <span className="text-neutral-400">الموقع</span>
-                  <span className="text-neutral-200">{localProfile.location}</span>
+                  <span className="text-neutral-200">{localProfile.location || 'غير محدد'}</span>
                 </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-cyan-950/35 border border-cyan-500/35 text-[11px] text-cyan-100 leading-relaxed">
+                <strong className="text-cyan-300 block mb-0.5">حالة التحقق والإشعارات:</strong>
+                يتم حفظ رقم الجوال أو البريد الإلكتروني وتنشيط حسابك مباشرة؛ لا توجد حالياً بوابة SMS أو خادم بريد مربوط لإرسال أكواد تحقق (OTP)، لذا لن تتوقف تجربتك بانتظار رسالة أو كود.
               </div>
 
               {onOpenAuthPortal && (
@@ -2869,7 +2922,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="w-full py-2.5 rounded-2xl bg-neutral-900 hover:bg-neutral-800 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <i className="fa-solid fa-mobile-screen-button text-xs" />
-                  <span>تحديث رقم الهاتف والبريد الإلكتروني</span>
+                  <span>إضافة أو تحديث رقم الجوال / البريد الإلكتروني</span>
                 </button>
               )}
 

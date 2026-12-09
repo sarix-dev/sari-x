@@ -21,6 +21,7 @@ interface EditProfileModalProps {
   onClose: () => void;
   profile: UserProfile;
   onSaveProfile: (updatedProfile: UserProfile) => void;
+  initialTab?: 'info' | 'avatar' | 'links';
 }
 
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
@@ -28,8 +29,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   onClose,
   profile,
   onSaveProfile,
+  initialTab = 'info',
 }) => {
-  const [activeTab, setActiveTab] = useState<'info' | 'avatar' | 'links'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'avatar' | 'links'>(initialTab);
 
   // Form State initialized from current profile
   const [name, setName] = useState(profile.name);
@@ -55,13 +57,16 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
+  const isHandleComposingRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
+      setActiveTab(initialTab);
       const snap = readLinkedAccountsSnapshot();
-      setName(profile.name);
-      setHandle(profile.handle);
-      setBio(profile.bio);
+      setName(profile.name || '');
+      setHandle(profile.handle || '');
+      setBio(profile.bio || '');
       setAvatar(resolveUserAvatar(profile));
       setBadgeText(profile.badgeText || 'VIP Founder');
       setLocation(profile.location || 'اليمن (Yemen)');
@@ -70,11 +75,22 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setYoutube(profile.youtube || 'SariX_Channel');
       setTwitter(profile.twitter || 'SariX_User');
       setTiktok(profile.tiktok || 'sari_x_reels');
-      setContactPhone(snap.savedData.contactPhone || profile.phone || '');
-      setContactEmail(snap.savedData.contactEmail || profile.email || '');
+      setContactPhone(profile.phone || snap.savedData.contactPhone || '');
+      setContactEmail(profile.email || snap.savedData.contactEmail || '');
       setLinkAuditLog(snap.auditLog);
     }
-  }, [isOpen, profile]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, profile, initialTab]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -149,14 +165,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     }
 
     // Clean handle
-    const normalizedHandle = handle.replace('@', '').trim();
+    const normalizedHandle = handle.replace(/[^a-zA-Z0-9_]/g, '').trim();
     if (!normalizedHandle) {
       showToast('يرجى إدخال اسم مستخدم صحيح');
       return;
     }
 
     const cleanPhone = contactPhone.trim();
-    const cleanEmail = contactEmail.trim();
+    const cleanEmail = contactEmail.trim().toLowerCase();
     const contactValidationError = validateLinkedContacts(cleanPhone, cleanEmail);
     if (contactValidationError) {
       showToast(contactValidationError);
@@ -183,8 +199,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       avatar,
       badgeText: badgeText.trim(),
       location: location.trim(),
-      phone: cleanPhone || profile.phone,
-      email: cleanEmail || profile.email,
+      phone: cleanPhone,
+      email: cleanEmail,
       website: linkAuditResult.savedData.website,
       instagram: cleanHandle(linkAuditResult.savedData.instagram),
       youtube: linkAuditResult.savedData.youtube,
@@ -202,16 +218,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       onClose();
     }, 600);
   };
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onHardwareBack = (e: Event) => {
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener('sari:hardware-back', onHardwareBack);
-    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
-  }, [isOpen, onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 lg:p-4 animate-in fade-in">
@@ -336,7 +342,21 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                   <input
                     type="text"
                     value={handle}
-                    onChange={(e) => setHandle(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
+                    onCompositionStart={() => {
+                      isHandleComposingRef.current = true;
+                    }}
+                    onCompositionEnd={(e) => {
+                      isHandleComposingRef.current = false;
+                      setHandle(e.currentTarget.value.replace(/[^a-zA-Z0-9_]/g, ''));
+                    }}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (isHandleComposingRef.current || (e.nativeEvent as InputEvent)?.isComposing) {
+                        setHandle(raw);
+                      } else {
+                        setHandle(raw.replace(/[^a-zA-Z0-9_]/g, ''));
+                      }
+                    }}
                     placeholder="SariX_User"
                     className="w-full bg-neutral-900 text-white font-mono text-xs rounded-xl pr-8 pl-3 py-2.5 border border-neutral-800 focus:outline-hidden focus:border-cyan-500"
                     required
@@ -619,14 +639,18 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               </div>
 
               {/* Contact Phone & Email Verification */}
+              <div className="p-2.5 rounded-xl bg-cyan-950/35 border border-cyan-500/35 text-[10px] text-cyan-100 leading-relaxed">
+                يمكنك إضافة رقم الجوال فقط أو البريد الإلكتروني فقط أو كليهما. الحفظ يتم فوراً دون إرسال رمز تحقق (لا توجد بوابة SMS أو خادم بريد مفعّل حالياً).
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <div>
                   <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
                     <i className="fa-solid fa-phone text-emerald-400 text-[10px]" />
-                    <span>رقم الهاتف المرتبط:</span>
+                    <span>رقم الجوال (اختياري):</span>
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
                     placeholder="مثال: 77XXXXXXXX"
@@ -636,10 +660,12 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 <div>
                   <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
                     <i className="fa-solid fa-envelope text-amber-400 text-[10px]" />
-                    <span>البريد الإلكتروني المرتبط:</span>
+                    <span>البريد الإلكتروني (اختياري):</span>
                   </label>
                   <input
                     type="email"
+                    inputMode="email"
+                    dir="ltr"
                     value={contactEmail}
                     onChange={(e) => setContactEmail(e.target.value)}
                     placeholder="example@domain.com"

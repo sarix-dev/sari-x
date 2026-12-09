@@ -82,6 +82,19 @@ export default defineConfig(({ mode }) => {
         },
       }),
       {
+        name: 'pwa-dev-sw-no-hmr-before-connect',
+        apply: 'serve',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html: string) {
+            return html.replace(
+              /<script id="vite-plugin-pwa:register-dev-sw" type="module">[\s\S]*?<\/script>\s*/g,
+              ''
+            );
+          },
+        },
+      },
+      {
         name: 'copy-src-images-to-dist',
         closeBundle() {
           const srcImages = path.resolve(import.meta.dirname, 'src/assets/images');
@@ -93,7 +106,6 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
-    build: { target: 'es2020', minify: 'esbuild', chunkSizeWarningLimit: 2000 },
     define: {
       'import.meta.env.VITE_GIPHY_API_KEY': JSON.stringify(resolvedGiphyKey),
     },

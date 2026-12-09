@@ -24,6 +24,12 @@ import {
 } from '../utils/playbackPreferences.ts';
 import { computeVideoAudioMix } from '../utils/videoAudioEngine.ts';
 import { resolvePublicAppUrl, resolveSafeProfileWebsiteUrl } from '../config/apiConfig.ts';
+import {
+  readSessionTimeSnapshot,
+  resetSessionTimeSnapshot,
+  SariSessionTimeSnapshot,
+  subscribeSessionTimeUpdates,
+} from '../utils/sessionTimeTracker.ts';
 
 interface ProfileViewProps {
   videos: VideoPost[];
@@ -47,6 +53,203 @@ interface ProfileViewProps {
   onResetSessionTime?: () => void;
   onProfileReelWatchingChange?: (watching: boolean) => void;
 }
+
+const formatSessionDuration = (sec: number) => {
+  const safe = Math.max(0, Math.floor(sec));
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+};
+
+const SessionTimeCornerWidget: React.FC<{
+  fallbackSessionTime?: { appSeconds: number; watchSeconds: number; startedAt: number };
+  onResetSessionTime?: () => void;
+  onToast: (msg: string) => void;
+}> = React.memo(({ fallbackSessionTime, onResetSessionTime, onToast }) => {
+  const [displayMode, setDisplayMode] = useState<'app' | 'watch'>('app');
+  const [isOpen, setIsOpen] = useState(false);
+  const [snapshot, setSnapshot] = useState<SariSessionTimeSnapshot>(() =>
+    fallbackSessionTime || readSessionTimeSnapshot()
+  );
+
+  useEffect(() => {
+    setSnapshot(readSessionTimeSnapshot());
+    return subscribeSessionTimeUpdates(() => {
+      setSnapshot(readSessionTimeSnapshot());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      setIsOpen(false);
+    };
+    window.addEventListener('sari:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('sari:hardware-back', onHardwareBack);
+  }, [isOpen]);
+
+  const appSeconds = snapshot.appSeconds ?? 0;
+  const watchSeconds = snapshot.watchSeconds ?? 0;
+  const activeSeconds = displayMode === 'watch' ? watchSeconds : appSeconds;
+  const watchRatio =
+    appSeconds > 0 ? Math.min(100, Math.round((watchSeconds / appSeconds) * 100)) : 0;
+  const smartInsight =
+    appSeconds < 10
+      ? 'بداية جلسة جديدة'
+      : watchRatio >= 65
+      ? 'تركيز عالٍ على مشاهدة الفيديو'
+      : watchRatio >= 30
+      ? 'توازن بين المشاهدة والتصفح'
+      : 'تصفح نشط داخل السوق والملف';
+
+  const handleReset = () => {
+    audioService.playClickSound();
+    const fresh = resetSessionTimeSnapshot();
+    setSnapshot(fresh);
+    onResetSessionTime?.();
+    setIsOpen(false);
+    onToast('تمت إعادة تعيين عداد وقت الجلسة إلى 00:00');
+  };
+
+  return (
+    <div className="absolute top-3 left-3 z-20 text-right">
+      <div className="flex items-center rounded-xl bg-neutral-900/90 border border-neutral-800 hover:border-cyan-500/40 backdrop-blur-md shadow-lg overflow-hidden">
+        <button
+          type="button"
+          onClick={() => {
+            audioService.playClickSound();
+            setIsOpen((prev) => !prev);
+          }}
+          aria-expanded={isOpen}
+          aria-label="تفاصيل وقت الجلسة"
+          className="px-2.5 py-1.5 min-h-[40px] flex items-center gap-1.5 cursor-pointer hover:bg-neutral-800/60 transition-colors"
+        >
+          <i
+            className={`fa-regular fa-clock text-[11px] ${
+              displayMode === 'watch' ? 'text-cyan-400' : 'text-amber-400'
+            }`}
+          />
+          <div className="flex flex-col items-start leading-none">
+            <span className="text-[9px] text-neutral-400 font-bold whitespace-nowrap">
+              {displayMode === 'watch' ? 'المشاهدة' : 'وقت الجلسة'}
+            </span>
+            <span
+              dir="ltr"
+              className="text-[11px] font-black font-mono tabular-nums text-white mt-0.5"
+            >
+              {formatSessionDuration(activeSeconds)}
+            </span>
+          </div>
+        </button>
+
+        <div className="w-px h-5 bg-neutral-800 shrink-0" />
+
+        <button
+          type="button"
+          onClick={handleReset}
+          title="إعادة تعيين عداد الجلسة"
+          aria-label="إعادة تعيين عداد الجلسة"
+          className="min-w-[34px] min-h-[40px] px-1.5 flex items-center justify-center text-neutral-400 hover:text-amber-300 hover:bg-neutral-800/70 transition-colors cursor-pointer"
+        >
+          <i className="fa-solid fa-rotate-left text-[10px]" />
+        </button>
+      </div>
+
+      {isOpen && (
+        <div className="absolute top-full left-0 mt-1.5 w-60 p-3 rounded-2xl bg-neutral-950/95 border border-neutral-800 backdrop-blur-xl shadow-2xl space-y-2.5 animate-in fade-in">
+          <div className="flex items-center justify-between border-b border-neutral-800/80 pb-2">
+            <div className="flex items-center gap-1.5">
+              <i className="fa-solid fa-stopwatch text-cyan-400 text-xs" />
+              <span className="text-xs font-black text-white">عداد الجلسة الذكي</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              aria-label="إغلاق تفاصيل الوقت"
+              className="w-6 h-6 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-[10px] cursor-pointer"
+            >
+              <i className="fa-solid fa-xmark" />
+            </button>
+          </div>
+
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="text-neutral-400">مشاهدة الفيديوهات</span>
+              <span dir="ltr" className="font-mono tabular-nums font-black text-cyan-300">
+                {formatSessionDuration(watchSeconds)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-neutral-400">إجمالي الوقت في التطبيق</span>
+              <span dir="ltr" className="font-mono tabular-nums font-black text-amber-300">
+                {formatSessionDuration(appSeconds)}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1 pt-1">
+            <div className="flex items-center justify-between text-[10px] text-neutral-400">
+              <span>{smartInsight}</span>
+              <span dir="ltr" className="font-mono tabular-nums text-neutral-300">
+                {watchRatio}%
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-neutral-800 overflow-hidden">
+              <div
+                className="h-full bg-linear-to-r from-cyan-400 to-amber-400 transition-all duration-300"
+                style={{ width: `${watchRatio}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900 border border-neutral-800 text-[10px] font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                audioService.playClickSound();
+                setDisplayMode('app');
+              }}
+              className={`py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                displayMode === 'app'
+                  ? 'bg-neutral-800 text-amber-300'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              في التطبيق
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioService.playClickSound();
+                setDisplayMode('watch');
+              }}
+              className={`py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                displayMode === 'watch'
+                  ? 'bg-neutral-800 text-cyan-300'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              المشاهدة فقط
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            className="w-full min-h-[38px] py-1.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 hover:border-amber-500/50 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <i className="fa-solid fa-rotate-left text-[10px]" />
+            <span>إعادة تعيين العداد</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
 
 interface HighlightStory {
   id: string;
@@ -93,8 +296,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const preferredVideoQuality = useVideoQualityPreference();
   const effectiveVideoQuality = resolveEffectiveVideoQuality(preferredVideoQuality);
   const reelPreloadStrategy = getVideoPreloadStrategy(preferredVideoQuality);
-  const [sessionDisplayMode, setSessionDisplayMode] = useState<'app' | 'watch'>('app');
-  const [isSessionPopoverOpen, setIsSessionPopoverOpen] = useState(false);
   // 6 Profile Tabs: 'videos' | 'likes' | 'favorites' | 'saved' | 'garage' | 'activity'
   const PROFILE_TAB_ORDER: ('videos' | 'likes' | 'favorites' | 'saved' | 'garage' | 'activity')[] = [
     'videos',
@@ -107,6 +308,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'videos' | 'likes' | 'favorites' | 'saved' | 'garage' | 'activity'>('videos');
   const tabsBarRef = useRef<HTMLDivElement>(null);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [editModalInitialTab, setEditModalInitialTab] = useState<'info' | 'avatar' | 'links'>('info');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [referenceSectorId, setReferenceSectorId] = useState<ReferenceSectorId | null>(null);
 
@@ -579,11 +781,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         setReferenceSectorId(null);
         return;
       }
-      if (isSessionPopoverOpen) {
-        e.preventDefault();
-        setIsSessionPopoverOpen(false);
-        return;
-      }
       if (profileReelList) {
         e.preventDefault();
         stopProfileReelAudio(true);
@@ -601,7 +798,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [
     isEditProfileOpen,
     referenceSectorId,
-    isSessionPopoverOpen,
     profileReelList,
     activeSubTab,
     onProfileReelWatchingChange,
@@ -648,171 +844,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {/* Profile Header */}
       <div className="relative p-5 flex flex-col items-center text-center border-b border-neutral-800/80">
-        {/* Smart Session Time Corner Widget */}
-        {(() => {
-          const appSeconds = sessionTime?.appSeconds ?? 0;
-          const watchSeconds = sessionTime?.watchSeconds ?? 0;
-          const formatDuration = (sec: number) => {
-            const safe = Math.max(0, Math.floor(sec));
-            const h = Math.floor(safe / 3600);
-            const m = Math.floor((safe % 3600) / 60);
-            const s = safe % 60;
-            const pad = (n: number) => String(n).padStart(2, '0');
-            return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-          };
-          const activeSeconds = sessionDisplayMode === 'watch' ? watchSeconds : appSeconds;
-          const watchRatio = appSeconds > 0 ? Math.min(100, Math.round((watchSeconds / appSeconds) * 100)) : 0;
-          const smartInsight =
-            appSeconds < 10
-              ? 'بداية جلسة جديدة'
-              : watchRatio >= 65
-              ? 'تركيز عالٍ على مشاهدة الفيديو'
-              : watchRatio >= 30
-              ? 'توازن بين المشاهدة والتصفح'
-              : 'تصفح نشط داخل السوق والملف';
-
-          const handleReset = () => {
-            audioService.playClickSound();
-            onResetSessionTime?.();
-            setIsSessionPopoverOpen(false);
-            showToast('تمت إعادة تعيين عداد وقت الجلسة إلى 00:00');
-          };
-
-          return (
-            <div className="absolute top-3 left-3 z-20 text-right">
-              <div className="flex items-center rounded-xl bg-neutral-900/90 border border-neutral-800 hover:border-cyan-500/40 backdrop-blur-md shadow-lg overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioService.playClickSound();
-                    setIsSessionPopoverOpen((prev) => !prev);
-                  }}
-                  aria-expanded={isSessionPopoverOpen}
-                  aria-label="تفاصيل وقت الجلسة"
-                  className="px-2.5 py-1.5 min-h-[40px] flex items-center gap-1.5 cursor-pointer hover:bg-neutral-800/60 transition-colors"
-                >
-                  <i
-                    className={`fa-regular fa-clock text-[11px] ${
-                      sessionDisplayMode === 'watch' ? 'text-cyan-400' : 'text-amber-400'
-                    }`}
-                  />
-                  <div className="flex flex-col items-start leading-none">
-                    <span className="text-[9px] text-neutral-400 font-bold whitespace-nowrap">
-                      {sessionDisplayMode === 'watch' ? 'المشاهدة' : 'وقت الجلسة'}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="text-[11px] font-black font-mono tabular-nums text-white mt-0.5"
-                    >
-                      {formatDuration(activeSeconds)}
-                    </span>
-                  </div>
-                </button>
-
-                <div className="w-px h-5 bg-neutral-800 shrink-0" />
-
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  title="إعادة تعيين عداد الجلسة"
-                  aria-label="إعادة تعيين عداد الجلسة"
-                  className="min-w-[34px] min-h-[40px] px-1.5 flex items-center justify-center text-neutral-400 hover:text-amber-300 hover:bg-neutral-800/70 transition-colors cursor-pointer"
-                >
-                  <i className="fa-solid fa-rotate-left text-[10px]" />
-                </button>
-              </div>
-
-              {isSessionPopoverOpen && (
-                <div className="absolute top-full left-0 mt-1.5 w-60 p-3 rounded-2xl bg-neutral-950/95 border border-neutral-800 backdrop-blur-xl shadow-2xl space-y-2.5 animate-in fade-in">
-                  <div className="flex items-center justify-between border-b border-neutral-800/80 pb-2">
-                    <div className="flex items-center gap-1.5">
-                      <i className="fa-solid fa-stopwatch text-cyan-400 text-xs" />
-                      <span className="text-xs font-black text-white">عداد الجلسة الذكي</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsSessionPopoverOpen(false)}
-                      aria-label="إغلاق تفاصيل الوقت"
-                      className="w-6 h-6 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center text-[10px] cursor-pointer"
-                    >
-                      <i className="fa-solid fa-xmark" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-neutral-400">مشاهدة الفيديوهات</span>
-                      <span dir="ltr" className="font-mono tabular-nums font-black text-cyan-300">
-                        {formatDuration(watchSeconds)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-neutral-400">إجمالي الوقت في التطبيق</span>
-                      <span dir="ltr" className="font-mono tabular-nums font-black text-amber-300">
-                        {formatDuration(appSeconds)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 pt-1">
-                    <div className="flex items-center justify-between text-[10px] text-neutral-400">
-                      <span>{smartInsight}</span>
-                      <span dir="ltr" className="font-mono tabular-nums text-neutral-300">
-                        {watchRatio}%
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-neutral-800 overflow-hidden">
-                      <div
-                        className="h-full bg-linear-to-r from-cyan-400 to-amber-400 transition-all duration-300"
-                        style={{ width: `${watchRatio}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-neutral-900 border border-neutral-800 text-[10px] font-bold">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioService.playClickSound();
-                        setSessionDisplayMode('app');
-                      }}
-                      className={`py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                        sessionDisplayMode === 'app'
-                          ? 'bg-neutral-800 text-amber-300'
-                          : 'text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      في التطبيق
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        audioService.playClickSound();
-                        setSessionDisplayMode('watch');
-                      }}
-                      className={`py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                        sessionDisplayMode === 'watch'
-                          ? 'bg-neutral-800 text-cyan-300'
-                          : 'text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      المشاهدة فقط
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="w-full min-h-[38px] py-1.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 hover:border-amber-500/50 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <i className="fa-solid fa-rotate-left text-[10px]" />
-                    <span>إعادة تعيين العداد</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })()}
+        {/* Smart Session Time Corner Widget (Isolated 1s tick) */}
+        <SessionTimeCornerWidget
+          fallbackSessionTime={sessionTime}
+          onResetSessionTime={onResetSessionTime}
+          onToast={showToast}
+        />
 
         <div className="relative mb-3">
           <img
@@ -822,7 +859,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           />
           {!isReadOnlyProfile && (
             <button
-              onClick={() => setIsEditProfileOpen(true)}
+              onClick={() => {
+                setEditModalInitialTab('avatar');
+                setIsEditProfileOpen(true);
+              }}
               className="absolute -bottom-1 -right-1 bg-neutral-950 hover:bg-neutral-800 rounded-full p-1.5 border border-cyan-500/80 shadow-md text-cyan-400 cursor-pointer"
               title="تغيير الصورة والملف"
             >
@@ -842,6 +882,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <p className="text-xs text-neutral-300 max-w-xs leading-relaxed mb-3">
           {currentProfile.bio}
         </p>
+
+        {!isReadOnlyProfile && (!currentProfile.phone?.trim() || !currentProfile.email?.trim()) && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditModalInitialTab('links');
+              setIsEditProfileOpen(true);
+            }}
+            className="mb-3 px-3 py-1.5 rounded-xl bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/40 text-[11px] font-bold text-cyan-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <i className="fa-solid fa-circle-plus text-cyan-400 text-[10px]" />
+            <span>
+              {!currentProfile.phone?.trim() && !currentProfile.email?.trim()
+                ? 'أضف رقم الجوال أو البريد الإلكتروني لحسابك'
+                : !currentProfile.phone?.trim()
+                ? 'إضافة رقم الجوال (تم تخطيه مؤقتاً)'
+                : 'إضافة البريد الإلكتروني (تم تخطيه مؤقتاً)'}
+            </span>
+          </button>
+        )}
 
         {/* Linked Pages & Social Media Links */}
         <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4 max-w-xs">
@@ -2209,9 +2269,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* Edit Profile Modal */}
       <EditProfileModal
         isOpen={isEditProfileOpen}
-        onClose={() => setIsEditProfileOpen(false)}
+        onClose={() => {
+          setIsEditProfileOpen(false);
+          setEditModalInitialTab('info');
+        }}
         profile={currentProfile}
         onSaveProfile={handleSaveProfile}
+        initialTab={editModalInitialTab}
       />
 
       <InAppBrowserModal
