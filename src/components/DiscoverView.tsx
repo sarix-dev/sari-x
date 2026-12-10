@@ -27,6 +27,7 @@ interface DiscoverViewProps {
   onSelectVideo: (id: string) => void;
   onOpenSearch?: () => void;
   onOpenSponsorsPortal?: (tab?: 'onboarding' | 'showcase' | 'contact') => void;
+  onOpenAdvertiseMerchant?: (tab?: 'order' | 'orders_admin') => void;
 }
 
 interface MarketImageProps {
@@ -146,6 +147,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   videos,
   onSelectVideo,
   onOpenSponsorsPortal,
+  onOpenAdvertiseMerchant,
 }) => {
   // Tabs: 'market' (جميع السلع والمنتجات التجارية) vs 'videos' (الفيديوهات والتحديات)
   const [activeTabMode, setActiveTabMode] = useState<'market' | 'videos'>('market');
@@ -701,6 +703,19 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <span>دخول بوابة الاشتراكات</span>
               <i className="fa-solid fa-arrow-left text-[9px]" />
             </button>
+            {onOpenAdvertiseMerchant && (
+              <button
+                type="button"
+                onClick={() => {
+                  audioService.playClickSound();
+                  onOpenAdvertiseMerchant('order');
+                }}
+                className="py-1.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-md"
+              >
+                <i className="fa-solid fa-bullhorn text-[10px]" />
+                <span>أعلن معنا / اشترك كتاجر</span>
+              </button>
+            )}
             <button
               onClick={() => onOpenSponsorsPortal?.('showcase')}
               className="py-1.5 px-3 rounded-xl bg-neutral-900 border border-cyan-500/50 text-cyan-300 text-xs font-bold flex items-center gap-1 cursor-pointer hover:bg-neutral-800"

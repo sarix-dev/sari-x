@@ -26,6 +26,7 @@ interface SponsorsPortalModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenLiveStream?: () => void;
+  onOpenAdvertiseMerchant?: (tab?: 'order' | 'orders_admin') => void;
   defaultTab?: 'onboarding' | 'showcase' | 'contact' | 'restricted_gates';
 }
 
@@ -217,6 +218,7 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
   isOpen,
   onClose,
   onOpenLiveStream,
+  onOpenAdvertiseMerchant,
   defaultTab = 'onboarding',
 }) => {
   const [activeTab, setActiveTab] = useState<
@@ -957,13 +959,25 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
                     مساحة واحدة تجمع المتاجر والمعارض والخدمات وصنّاع المحتوى مع نشر موثّق وحماية قانونية كاملة.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('restricted_gates')}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs cursor-pointer shrink-0"
-                >
-                  بوابات القطاعات والالتزام
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onOpenAdvertiseMerchant && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAdvertiseMerchant('order')}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs cursor-pointer shrink-0 flex items-center gap-1.5"
+                    >
+                      <i className="fa-solid fa-bullhorn text-xs" />
+                      <span>أعلن معنا / اشترك كتاجر</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('restricted_gates')}
+                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs cursor-pointer shrink-0"
+                  >
+                    بوابات القطاعات والالتزام
+                  </button>
+                </div>
               </div>
 
               {/* Open Market Sectors Grid (Flexible & Inclusive for Any Field) */}
@@ -1683,18 +1697,29 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsAdminSubMode((prev) => !prev)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
-                      isAdminSubMode
-                        ? 'bg-amber-500 text-black border-amber-400'
-                        : 'bg-neutral-950 text-amber-300 border-amber-500/40 hover:border-amber-400'
-                    }`}
-                  >
-                    <i className="fa-solid fa-sliders ml-1" />
-                    <span>{isAdminSubMode ? 'إنهاء وضع الإدارة' : 'إدارة الاشتراكات والشارات'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenAdvertiseMerchant && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAdvertiseMerchant('orders_admin')}
+                        className="px-3 py-1.5 rounded-xl text-[11px] font-black bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer transition-colors"
+                      >
+                        طلبات الإعلانات والتفعيل
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsAdminSubMode((prev) => !prev)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
+                        isAdminSubMode
+                          ? 'bg-amber-500 text-black border-amber-400'
+                          : 'bg-neutral-950 text-amber-300 border-amber-500/40 hover:border-amber-400'
+                      }`}
+                    >
+                      <i className="fa-solid fa-sliders ml-1" />
+                      <span>{isAdminSubMode ? 'إنهاء وضع الإدارة' : 'إدارة الاشتراكات والشارات'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Fast Search & Sector Filter for Directory */}

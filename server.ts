@@ -128,6 +128,9 @@ interface SharedSyncStore {
   deletedIds: string[];
   interactions: Record<string, SharedPostStatsStore>;
   users: SharedUserRecord[];
+  adOrders: Array<Record<string, unknown> & { id: string }>;
+  adChannels: Array<Record<string, unknown> & { id: string }>;
+  adAdminWhatsApp: string;
   live: {
     isActive: boolean;
     title: string;
@@ -235,6 +238,9 @@ function createDefaultSyncStore(): SharedSyncStore {
     deletedIds: [],
     interactions: {},
     users: [],
+    adOrders: [],
+    adChannels: [],
+    adAdminWhatsApp: "730344734",
     live: {
       isActive: false,
       title: "بث ساري X المباشر",
@@ -256,6 +262,12 @@ function loadSharedSyncStore(): SharedSyncStore {
         deletedIds: Array.isArray(raw.deletedIds) ? raw.deletedIds : [],
         interactions: raw.interactions && typeof raw.interactions === "object" ? raw.interactions : {},
         users: Array.isArray(raw.users) ? raw.users : [],
+        adOrders: Array.isArray(raw.adOrders) ? raw.adOrders : [],
+        adChannels: Array.isArray(raw.adChannels) ? raw.adChannels : [],
+        adAdminWhatsApp:
+          typeof raw.adAdminWhatsApp === "string" && raw.adAdminWhatsApp.trim()
+            ? raw.adAdminWhatsApp.trim()
+            : "730344734",
         live:
           raw.live && typeof raw.live === "object"
             ? {
@@ -1060,6 +1072,87 @@ async function startServer() {
     res.json({ ok: true, comment });
   });
 
+  app.get("/api/sync/ad-orders", (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      orders: sharedStore.adOrders,
+      channels: sharedStore.adChannels,
+      adminWhatsApp: sharedStore.adAdminWhatsApp,
+    });
+  });
+
+  app.post("/api/sync/ad-orders", (req: Request, res: Response) => {
+    const order = req.body?.order as (Record<string, unknown> & { id?: string }) | undefined;
+    if (!order || typeof order.id !== "string" || !order.id.trim()) {
+      res.status(400).json({ error: "INVALID_AD_ORDER" });
+      return;
+    }
+    const cleanOrder = {
+      ...order,
+      id: order.id.trim(),
+      createdAt: Number(order.createdAt) || Date.now(),
+    };
+    sharedStore.adOrders = [
+      cleanOrder,
+      ...sharedStore.adOrders.filter((o) => o.id !== cleanOrder.id),
+    ].slice(0, 120);
+    persistSharedSyncStore();
+    res.json({ ok: true, order: cleanOrder });
+  });
+
+  app.patch("/api/sync/ad-orders/:id", (req: Request, res: Response) => {
+    const orderId = String(req.params.id || "").trim();
+    const status = typeof req.body?.status === "string" ? req.body.status.trim() : "";
+    const adminNote = typeof req.body?.adminNote === "string" ? req.body.adminNote.trim().slice(0, 220) : "";
+    if (!orderId || !["pending", "active", "rejected", "expired"].includes(status)) {
+      res.status(400).json({ error: "INVALID_AD_ORDER_STATUS" });
+      return;
+    }
+    const idx = sharedStore.adOrders.findIndex((o) => o.id === orderId);
+    if (idx === -1) {
+      res.status(404).json({ error: "AD_ORDER_NOT_FOUND" });
+      return;
+    }
+    const updated = {
+      ...sharedStore.adOrders[idx],
+      status,
+      adminNote,
+      activatedAt: status === "active" ? Date.now() : sharedStore.adOrders[idx].activatedAt,
+    };
+    sharedStore.adOrders[idx] = updated;
+    persistSharedSyncStore();
+    res.json({ ok: true, order: updated });
+  });
+
+  app.delete("/api/sync/ad-orders/:id", (req: Request, res: Response) => {
+    const orderId = String(req.params.id || "").trim();
+    if (!orderId) {
+      res.status(400).json({ error: "INVALID_AD_ORDER_ID" });
+      return;
+    }
+    sharedStore.adOrders = sharedStore.adOrders.filter((o) => o.id !== orderId);
+    persistSharedSyncStore();
+    res.json({ ok: true, orderId });
+  });
+
+  app.post("/api/sync/ad-channels", (req: Request, res: Response) => {
+    const channels = req.body?.channels as Array<Record<string, unknown> & { id?: string }> | undefined;
+    const adminWhatsApp =
+      typeof req.body?.adminWhatsApp === "string" && req.body.adminWhatsApp.trim()
+        ? req.body.adminWhatsApp.trim().slice(0, 32)
+        : sharedStore.adAdminWhatsApp;
+    if (!Array.isArray(channels)) {
+      res.status(400).json({ error: "INVALID_AD_CHANNELS" });
+      return;
+    }
+    sharedStore.adChannels = channels
+      .filter((c) => c && typeof c.id === "string" && c.id.trim())
+      .map((c) => ({ ...c, id: String(c.id).trim() }));
+    sharedStore.adAdminWhatsApp = adminWhatsApp;
+    persistSharedSyncStore();
+    res.json({ ok: true, channels: sharedStore.adChannels, adminWhatsApp: sharedStore.adAdminWhatsApp });
+  });
+
   app.post("/api/ai/transcribe-captions", async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {
@@ -1309,6 +1402,7 @@ async function startServer() {
       "vite.config.ts",
       "capacitor.config.ts",
       "server.ts",
+      "src/index.css",
       "src/types.ts",
       "src/App.tsx",
       "src/utils/sessionTimeTracker.ts",
@@ -1324,7 +1418,9 @@ async function startServer() {
       "src/components/DiscoverView.tsx",
       "src/data/marketProducts.ts",
       "src/data/marketUserOffers.ts",
+      "src/data/merchantAdOrders.ts",
       "src/components/SariMerchantOfferModal.tsx",
+      "src/components/AdvertiseMerchantModal.tsx",
       "src/assets/images/medical_bp_monitor_1796819536493.jpg",
       "src/assets/images/medical_oximeter_nebulizer_1796819536942.jpg",
     ];
@@ -1373,6 +1469,18 @@ async function startServer() {
       } catch (err) {
         res.status(500).json({ error: String(err) });
       }
+    });
+
+    app.get("/@vite-plugin-pwa/pwa-entry-point-loaded", (_req: Request, res: Response) => {
+      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(
+        `export default function registerDevSW() {\n` +
+          `  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {\n` +
+          `    navigator.serviceWorker.register("/dev-sw.js?dev-sw", { scope: "/", type: "module" }).catch(() => {});\n` +
+          `  }\n` +
+          `}\n`
+      );
     });
 
     const { createServer: createViteServer } = await import("vite");

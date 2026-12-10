@@ -38,6 +38,7 @@ interface SettingsModalProps {
   userProfile?: UserProfile;
   onUpdateProfile?: (updated: UserProfile) => void;
   onOpenSponsorsPortal?: (tab?: 'onboarding' | 'showcase' | 'contact') => void;
+  onOpenAdvertiseMerchant?: (tab?: 'order' | 'orders_admin') => void;
   videos?: VideoPost[];
   onDeleteVideo?: (id: string) => void;
   themeMode?: 'dark' | 'light';
@@ -179,6 +180,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   userProfile,
   onUpdateProfile,
   onOpenSponsorsPortal,
+  onOpenAdvertiseMerchant,
   videos = [],
   onDeleteVideo,
   themeMode = 'dark',
@@ -1005,7 +1007,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-neutral-800/80">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-neutral-800/80">
                       <button
                         type="button"
                         onClick={() => onOpenSponsorsPortal?.('onboarding')}
@@ -1013,6 +1015,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       >
                         اشتراك
                       </button>
+                      {onOpenAdvertiseMerchant && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAdvertiseMerchant('order')}
+                          className="py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[10px] font-black text-emerald-300 cursor-pointer"
+                        >
+                          أعلن معنا
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenSponsorsPortal?.('showcase')}

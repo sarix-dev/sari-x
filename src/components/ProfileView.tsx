@@ -38,6 +38,7 @@ interface ProfileViewProps {
   onOpenMonetization?: () => void;
   onOpenLiveStream?: () => void;
   onOpenSponsorsPortal?: (tab?: 'onboarding' | 'showcase' | 'contact') => void;
+  onOpenAdvertiseMerchant?: (tab?: 'order' | 'orders_admin') => void;
   userProfile?: UserProfile;
   onUpdateProfile?: (updated: UserProfile) => void;
   onBack?: () => void;
@@ -280,6 +281,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenMonetization,
   onOpenLiveStream,
   onOpenSponsorsPortal,
+  onOpenAdvertiseMerchant,
   userProfile: initialProfile,
   onUpdateProfile,
   onBack,
@@ -1309,7 +1311,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             منصة مفتوحة للاشتراك والترويج لجميع المجالات والأنشطة التجارية والمتاجر والخدمات في ساري X، مع صفحات عرض مستقلة.
           </p>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenSponsorsPortal?.('onboarding')}
@@ -1318,6 +1320,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <span>دخول بوابة الاشتراكات</span>
               <i className="fa-solid fa-arrow-left text-[9px]" />
             </button>
+
+            {onOpenAdvertiseMerchant && (
+              <button
+                type="button"
+                onClick={() => onOpenAdvertiseMerchant('order')}
+                className="py-1.5 px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                title="أعلن معنا / اشترك كتاجر"
+              >
+                <i className="fa-solid fa-bullhorn text-[10px]" />
+                <span>أعلن معنا</span>
+              </button>
+            )}
 
             <button
               type="button"

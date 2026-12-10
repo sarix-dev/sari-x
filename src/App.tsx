@@ -20,6 +20,7 @@ import { SettingsModal } from './components/SettingsModal.tsx';
 import { MonetizationModal } from './components/MonetizationModal.tsx';
 import { LiveStreamModal } from './components/LiveStreamModal.tsx';
 import { SponsorsPortalModal } from './components/SponsorsPortalModal.tsx';
+import { AdvertiseMerchantModal } from './components/AdvertiseMerchantModal.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { SariXBrandEmblem } from './components/SariXBrandEmblem.tsx';
 import { MercedesPublishButton } from './components/MercedesPublishButton.tsx';
@@ -521,6 +522,8 @@ export default function App() {
   const [isLiveStreamOpen, setIsLiveStreamOpen] = useState(false);
   const [isSponsorsPortalOpen, setIsSponsorsPortalOpen] = useState(false);
   const [sponsorsPortalTab, setSponsorsPortalTab] = useState<'onboarding' | 'showcase' | 'contact'>('onboarding');
+  const [isAdvertiseMerchantOpen, setIsAdvertiseMerchantOpen] = useState(false);
+  const [advertiseMerchantTab, setAdvertiseMerchantTab] = useState<'order' | 'orders_admin'>('order');
   const [isAiTelemetryModalOpen, setIsAiTelemetryModalOpen] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const handleFinishSplash = useCallback(() => setShowSplash(false), []);
@@ -736,6 +739,7 @@ export default function App() {
     isMonetizationOpen ||
     isLiveStreamOpen ||
     isSponsorsPortalOpen ||
+    isAdvertiseMerchantOpen ||
     isSearchOpen ||
     isCreateOpen ||
     isAiTelemetryModalOpen;
@@ -1049,6 +1053,7 @@ export default function App() {
     hasAuth: Boolean(authSession),
     isAuthModalOpen,
     isAiTelemetryModalOpen,
+    isAdvertiseMerchantOpen,
     isSponsorsPortalOpen,
     isMonetizationOpen,
     isSettingsOpen,
@@ -1065,6 +1070,7 @@ export default function App() {
     hasAuth: Boolean(authSession),
     isAuthModalOpen,
     isAiTelemetryModalOpen,
+    isAdvertiseMerchantOpen,
     isSponsorsPortalOpen,
     isMonetizationOpen,
     isSettingsOpen,
@@ -1103,6 +1109,10 @@ export default function App() {
       }
       if (st.isAuthModalOpen) {
         setIsAuthModalOpen(false);
+        return;
+      }
+      if (st.isAdvertiseMerchantOpen) {
+        setIsAdvertiseMerchantOpen(false);
         return;
       }
       if (st.isSponsorsPortalOpen) {
@@ -1191,6 +1201,7 @@ export default function App() {
         st.isMonetizationOpen ||
         st.isLiveStreamOpen ||
         st.isSponsorsPortalOpen ||
+        st.isAdvertiseMerchantOpen ||
         st.isAiTelemetryModalOpen
       ) {
         return;
@@ -1532,6 +1543,10 @@ export default function App() {
                   setSponsorsPortalTab(tab || 'onboarding');
                   setIsSponsorsPortalOpen(true);
                 }}
+                onOpenAdvertiseMerchant={(tab) => {
+                  setAdvertiseMerchantTab(tab || 'order');
+                  setIsAdvertiseMerchantOpen(true);
+                }}
               />
             )}
 
@@ -1582,6 +1597,10 @@ export default function App() {
                 onOpenSponsorsPortal={(tab) => {
                   setSponsorsPortalTab(tab || 'onboarding');
                   setIsSponsorsPortalOpen(true);
+                }}
+                onOpenAdvertiseMerchant={(tab) => {
+                  setAdvertiseMerchantTab(tab || 'order');
+                  setIsAdvertiseMerchantOpen(true);
                 }}
                 userProfile={viewingCreatorProfile || currentUserProfile}
                 onUpdateProfile={handleUpdateUserProfile}
@@ -2006,6 +2025,11 @@ export default function App() {
             setSponsorsPortalTab(tab || 'onboarding');
             setIsSponsorsPortalOpen(true);
           }}
+          onOpenAdvertiseMerchant={(tab) => {
+            setIsSettingsOpen(false);
+            setAdvertiseMerchantTab(tab || 'order');
+            setIsAdvertiseMerchantOpen(true);
+          }}
           onOpenAuthPortal={() => {
             setIsSettingsOpen(false);
             setIsAuthModalOpen(true);
@@ -2065,7 +2089,27 @@ export default function App() {
             isOpen={isSponsorsPortalOpen}
             onClose={() => setIsSponsorsPortalOpen(false)}
             onOpenLiveStream={() => setIsLiveStreamOpen(true)}
+            onOpenAdvertiseMerchant={(tab) => {
+              setAdvertiseMerchantTab(tab || 'order');
+              setIsAdvertiseMerchantOpen(true);
+            }}
             defaultTab={sponsorsPortalTab}
+          />
+        </ErrorBoundary>
+      )}
+
+      {isAdvertiseMerchantOpen && (
+        <ErrorBoundary
+          onReset={() => setIsAdvertiseMerchantOpen(false)}
+          fallbackTitle="أعلن معنا / اشترك كتاجر — ساري X"
+        >
+          <AdvertiseMerchantModal
+            isOpen={isAdvertiseMerchantOpen}
+            onClose={() => setIsAdvertiseMerchantOpen(false)}
+            defaultTab={advertiseMerchantTab}
+            initialMerchantName={currentUserProfile.name}
+            initialPhone={currentUserProfile.phone}
+            onNotify={showFeedSyncMessage}
           />
         </ErrorBoundary>
       )}
