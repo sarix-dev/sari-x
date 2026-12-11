@@ -310,7 +310,7 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
       dealerName: 'معرض الجفالي المستقل — معتمد لدى ساري X',
       model: 'سيارة رياضية كوبيه أداء عالٍ — فئة V8',
       year: '2026',
-      image: '/src/assets/images/sari_amg_gt_1794172519974.jpg',
+      image: '/src/assets/images/modern_neutral_coupe_1797015457954.jpg',
       priceSAR: 1650000,
       engine: '4.0L V8 ثنائي التيربو عالي الاستجابة',
       horsepower: '730 حصان',
@@ -329,7 +329,7 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
       dealerName: 'معرض ساماكو المستقل — معتمد لدى ساري X',
       model: 'سيارة أداء رياضي عالٍ خفيفة الوزن — فئة Flat-6',
       year: '2026',
-      image: '/src/assets/images/sari_amg_gt_1794172519974.jpg',
+      image: '/src/assets/images/modern_neutral_coupe_1797015457954.jpg',
       priceSAR: 1180000,
       engine: '4.0L ست أسطوانات مسطحة تنفس طبيعي (9,000 RPM)',
       horsepower: '525 حصان',
@@ -348,7 +348,7 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
       dealerName: 'معرض الصحراء المستقل — معتمد لدى ساري X',
       model: 'مركبة دفع رباعي ومهام صحراوية شاقة — فئة V6 / V8',
       year: '2026',
-      image: '/src/assets/images/toyota_shas_desert_1794329915802.jpg',
+      image: '/src/assets/images/modern_neutral_suv_1797015458219.jpg',
       priceSAR: 175000,
       engine: '4.0L V6 بنزين / 4.5L V8 تيربو ديزل',
       horsepower: '228 حصان (عزم 360 نيوتن.متر)',
@@ -405,7 +405,7 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
       dealerName: 'معرض القمة المستقل — معتمد لدى ساري X',
       model: 'مركبة دفع رباعي فاخرة — باقة أداء عريض فئة V8',
       year: '2026',
-      image: '/src/assets/images/sari_g63_brabus_1794172520067.jpg',
+      image: '/src/assets/images/modern_neutral_suv_1797015458219.jpg',
       priceSAR: 1480000,
       engine: '4.0L V8 مزدوج الشاحن التوربيني',
       horsepower: '800 حصان (1,000 نيوتن.متر)',
@@ -424,7 +424,7 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
       dealerName: 'معرض النخبة المستقل — معتمد لدى ساري X',
       model: 'سيدان تنفيذية فاخرة — فئة V12 دفع رباعي',
       year: '2026',
-      image: '/src/assets/images/sari_maybach_night_1794172521009.jpg',
+      image: '/src/assets/images/modern_neutral_sedan_1797015458445.jpg',
       priceSAR: 1290000,
       engine: '6.0L V12 مزدوج التيربو',
       horsepower: '621 حصان',
@@ -1275,6 +1275,18 @@ export const SponsorsPortalModal: React.FC<SponsorsPortalModalProps> = ({
                         أقرّ باستقلالية نشاطي التجاري وتحمّل كامل المسؤولية عن عروضي ومحتواي في مجالي، وأن ساري X منصة عرض وتواصل مستقلة.
                       </span>
                     </label>
+
+                    <div>
+                      <a
+                        href="https://sarix-dev.github.io/sari-x/privacy.html"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline py-0.5"
+                      >
+                        <span>الاطلاع على ضوابط الإعلانات وسياسة الخصوصية</span>
+                        <i className="fa-solid fa-arrow-up-right-from-square text-[10px]" />
+                      </a>
+                    </div>
 
                     <button
                       type="submit"

@@ -12,6 +12,13 @@ export interface VoiceCommentPayload {
   peaks?: number[];
 }
 
+export interface CommentReplyRef {
+  commentId: string;
+  author: string;
+  handle: string;
+  text: string;
+}
+
 export interface CommentItem {
   id: string;
   author: string;
@@ -25,6 +32,7 @@ export interface CommentItem {
   audioUrl?: string;
   audioDurationSec?: number;
   audioPeaks?: number[];
+  replyTo?: CommentReplyRef;
 }
 
 export interface Creator {
@@ -296,6 +304,7 @@ export type FeedType = 'tech' | 'community' | 'following' | 'foryou';
 export type ProductCategory =
   | 'all'
   | 'cars'
+  | 'realestate'
   | 'electronics'
   | 'medical'
   | 'watches'
@@ -304,6 +313,8 @@ export type ProductCategory =
   | 'services'
   | 'appliances'
   | 'lifestyle';
+
+export type RealEstateSubCategory = 'all' | 'houses' | 'land' | 'apartments';
 
 export interface GpsStoreVerification {
   lat: number;
@@ -320,6 +331,7 @@ export interface ProductItem {
   originalPrice?: number;
   currency: string;
   category: ProductCategory;
+  subCategory?: 'houses' | 'land' | 'apartments' | string;
   categoryLabel: string;
   image: string;
   seller: {
@@ -346,6 +358,7 @@ export interface UserProfile {
   name: string;
   handle: string;
   avatar: string;
+  coverImage?: string;
   bio: string;
   phone: string;
   email: string;

@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
 import { audioService } from '../services/audioService.ts';
 
+const PRIVACY_POLICY_URL = 'https://sarix-dev.github.io/sari-x/privacy.html';
+
 export interface SariAuthSession {
   phone: string;
   countryCode: string;
@@ -523,7 +525,7 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
               />
             </div>
 
-            <div className="space-y-2 pt-1">
+            <div className="space-y-2.5 pt-1">
               <button
                 type="submit"
                 className="w-full py-3.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(6,182,212,0.3)] transition-all active:scale-98 cursor-pointer"
@@ -533,6 +535,18 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 </span>
                 <i className="fa-solid fa-arrow-left text-xs" />
               </button>
+
+              <p className="text-[11px] text-neutral-400 text-center leading-relaxed pt-0.5">
+                بمتابعة التسجيل، أنت توافق على{' '}
+                <a
+                  href={PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-400 hover:text-cyan-300 underline font-bold"
+                >
+                  سياسة الخصوصية وإخلاء المسؤولية
+                </a>
+              </p>
             </div>
           </form>
         ) : (
@@ -600,6 +614,18 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                   تخطي الآن والإضافة لاحقاً →
                 </button>
               </div>
+
+              <p className="text-[11px] text-neutral-400 text-center leading-relaxed pt-1">
+                بمتابعة التسجيل، أنت توافق على{' '}
+                <a
+                  href={PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-400 hover:text-cyan-300 underline font-bold"
+                >
+                  سياسة الخصوصية وإخلاء المسؤولية
+                </a>
+              </p>
             </div>
           </form>
         )}

@@ -6,6 +6,7 @@ export const SARI_MARKET_OFFERS_UPDATED_EVENT = 'sari_market_offers_updated';
 
 export type MerchantOfferSectorId =
   | 'automotive'
+  | 'realestate'
   | 'electronics'
   | 'medical'
   | 'parts_gear'
@@ -21,7 +22,12 @@ export const SECTOR_TO_PRODUCT_CATEGORY: Record<
   automotive: {
     category: 'cars',
     label: 'السيارات والمركبات',
-    image: '/src/assets/images/toyota_shas_desert_1794329915802.jpg',
+    image: '/src/assets/images/modern_neutral_suv_1797015458219.jpg',
+  },
+  realestate: {
+    category: 'realestate',
+    label: 'العقارات',
+    image: '/src/assets/images/realestate_villa_house_1797015459833.jpg',
   },
   electronics: {
     category: 'electronics',

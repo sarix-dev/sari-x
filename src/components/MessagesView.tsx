@@ -667,7 +667,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     const newGroup: ChatThread = {
       id: `group-${Date.now()}`,
       sender: groupName.trim(),
-      avatar: '/src/assets/images/sari_g63_brabus_1794172520067.jpg',
+      avatar: '/src/assets/images/modern_neutral_suv_1797015458219.jpg',
       lastMessage: 'تم إنشاء المجموعة بنجاح. مرحباً بجميع الأعضاء! 🏎️',
       time: 'الآن',
       unread: 0,

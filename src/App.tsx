@@ -6,7 +6,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { VideoPost, ActiveTab, FeedType, CommentItem, UserProfile, VoiceCommentPayload } from './types.ts';
+import { VideoPost, ActiveTab, FeedType, CommentItem, CommentReplyRef, UserProfile, VoiceCommentPayload } from './types.ts';
+import { applyDocumentLanguageDirection, readStoredAppLanguage } from './utils/appLanguage.ts';
 import { INITIAL_VIDEOS, formatCompactNumber } from './data/initialVideos.ts';
 import { VideoPlayerCard } from './components/VideoPlayerCard.tsx';
 import { CommentsModal } from './components/CommentsModal.tsx';
@@ -46,6 +47,15 @@ import {
   OwnerQuickConfig,
   readOwnerQuickConfig,
 } from './components/SariOwnerQuickPanel.tsx';
+import { EmergencyLockScreen } from './components/EmergencyLockScreen.tsx';
+import {
+  EMERGENCY_STATE_EVENT,
+  SariEmergencyState,
+  fetchCentralEmergencyState,
+  isOfficialOwnerIdentity,
+  readEmergencyState,
+  writeEmergencyState,
+} from './utils/emergencySystem.ts';
 import {
   SARI_FOUNDER_AVATAR,
   SARI_NEUTRAL_AVATAR,
@@ -132,14 +142,39 @@ export default function App() {
   });
 
   const [ownerConfig, setOwnerConfig] = useState<OwnerQuickConfig>(() => readOwnerQuickConfig());
+  const [emergencyState, setEmergencyState] = useState<SariEmergencyState>(() =>
+    readEmergencyState()
+  );
 
   useEffect(() => {
+    applyDocumentLanguageDirection(readStoredAppLanguage());
     const syncOwner = () => setOwnerConfig(readOwnerQuickConfig());
+    const syncEmergency = () => setEmergencyState(readEmergencyState());
     window.addEventListener(OWNER_CONFIG_EVENT, syncOwner);
+    window.addEventListener(EMERGENCY_STATE_EVENT, syncEmergency);
     window.addEventListener('storage', syncOwner);
+    window.addEventListener('storage', syncEmergency);
+
+    fetchCentralEmergencyState().then((remote) => {
+      if (remote) {
+        setEmergencyState(remote);
+      }
+    });
+
+    const emergencyPoll = window.setInterval(() => {
+      fetchCentralEmergencyState().then((remote) => {
+        if (remote) {
+          setEmergencyState(remote);
+        }
+      });
+    }, 15000);
+
     return () => {
       window.removeEventListener(OWNER_CONFIG_EVENT, syncOwner);
+      window.removeEventListener(EMERGENCY_STATE_EVENT, syncEmergency);
       window.removeEventListener('storage', syncOwner);
+      window.removeEventListener('storage', syncEmergency);
+      window.clearInterval(emergencyPoll);
     };
   }, []);
 
@@ -202,10 +237,16 @@ export default function App() {
 
   const handleUpdateUserProfile = useCallback((updated: UserProfile) => {
     setCurrentUserProfile(updated);
+    const payload = JSON.stringify(updated);
     try {
-      localStorage.setItem(SARI_PROFILE_STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(SARI_PROFILE_STORAGE_KEY, payload);
     } catch {
-      // Ignore storage quota errors
+      try {
+        localStorage.removeItem('sari_x_cloud_posts_cache_v1');
+        localStorage.setItem(SARI_PROFILE_STORAGE_KEY, payload);
+      } catch {
+        // Ignore storage quota errors
+      }
     }
   }, []);
 
@@ -488,6 +529,9 @@ export default function App() {
             };
           })
         );
+      } else if (event.type === 'emergency_state' && event.emergencyState) {
+        const synced = writeEmergencyState(event.emergencyState);
+        setEmergencyState(synced);
       }
     });
 
@@ -735,6 +779,7 @@ export default function App() {
   };
 
   const isOverlayPageOpen =
+    emergencyState.isEmergencyLocked ||
     isSettingsOpen ||
     isMonetizationOpen ||
     isLiveStreamOpen ||
@@ -887,8 +932,12 @@ export default function App() {
     );
   };
 
-  // Add comment (text or voice clip)
-  const handleAddComment = (text: string, voice?: VoiceCommentPayload) => {
+  // Add comment (text or voice clip with optional replyTo reference)
+  const handleAddComment = (
+    text: string,
+    voice?: VoiceCommentPayload,
+    replyTo?: CommentReplyRef
+  ) => {
     if (!currentVideo) return;
     const isVoice = Boolean(voice?.audioUrl);
     const displayText = isVoice ? text.trim() || 'مقطع صوتي' : text;
@@ -921,6 +970,7 @@ export default function App() {
       audioUrl: voice?.audioUrl,
       audioDurationSec: voice?.durationSec,
       audioPeaks: voice?.peaks,
+      replyTo,
     };
 
     syncSharedPostComment(currentVideo.id, newComment);
@@ -2035,6 +2085,7 @@ export default function App() {
             setIsAuthModalOpen(true);
           }}
           userProfile={currentUserProfile}
+          authSession={authSession}
           onUpdateProfile={handleUpdateUserProfile}
           videos={videos}
           onDeleteVideo={handleDeleteVideo}
@@ -2208,6 +2259,20 @@ export default function App() {
             ) : null}
           </div>
         </div>
+      )}
+
+      {emergencyState.isEmergencyLocked && (
+        <EmergencyLockScreen
+          emergencyState={emergencyState}
+          isOfficialOwner={isOfficialOwnerIdentity({
+            profile: currentUserProfile,
+            authSession,
+          })}
+          onUnlocked={(restored) => {
+            setEmergencyState(restored);
+            showFeedSyncMessage('تم إلغاء وضع الطوارئ وإعادة تشغيل التطبيق ✓');
+          }}
+        />
       )}
     </div>
   );

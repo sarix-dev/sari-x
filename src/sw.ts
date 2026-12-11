@@ -93,8 +93,8 @@ async function displaySariNotification(payload: SariPushPayload): Promise<void> 
   try {
     await self.registration.showNotification(title, {
       body: payload.body || 'تفاعل جديد على فيديوك في ساري X',
-      icon: payload.icon || '/pwa-192x192.png',
-      badge: payload.badge || '/favicon-32x32.png',
+      icon: payload.icon || '/assets/sari-x-icon-192.png?v=3',
+      badge: payload.badge || '/favicon-32x32.png?v=3',
       tag: payload.tag || `sari-x-${payload.interactionType || 'event'}-${payload.videoId || Date.now()}`,
       dir: 'rtl',
       lang: 'ar',

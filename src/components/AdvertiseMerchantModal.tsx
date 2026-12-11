@@ -2,7 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
 import { audioService } from '../services/audioService.ts';
 import { auditComplianceText } from './SariZeroBanEngine.tsx';
-import { readOwnerQuickConfig } from './SariOwnerQuickPanel.tsx';
+import {
+  normalizeOwnerPin,
+  readStoredOwnerPin,
+  recordSecurityFailure,
+  resetSecurityFailures,
+} from '../utils/emergencySystem.ts';
 import {
   AD_MERCHANT_PACKAGES,
   AdOrderStatus,
@@ -240,24 +245,23 @@ export const AdvertiseMerchantModal: React.FC<AdvertiseMerchantModalProps> = ({
     showToast(`تم حفظ الطلب ${order.id} — أرسل الإيصال عبر واتساب للتفعيل`);
   };
 
-  const normalizePinDigits = (raw: string): string => {
-    return (raw || '')
-      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-      .replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
-  };
-
   const handleUnlockAdmin = () => {
     setAdminPinError(null);
-    const enteredPin = normalizePinDigits(adminPinInput);
-    const configuredPin = normalizePinDigits(readOwnerQuickConfig().ownerPin || '2026');
+    const enteredPin = normalizeOwnerPin(adminPinInput);
+    const configuredPin = normalizeOwnerPin(readStoredOwnerPin() || '2026');
     if (enteredPin === '2026' || (configuredPin.length > 0 && enteredPin === configuredPin)) {
       setIsAdminUnlocked(true);
       setAdminPinInput('');
+      resetSecurityFailures('تم فتح إدارة طلبات التجار');
       audioService.playClickSound();
       showToast('تم تفعيل وضع إدارة الطلبات ✓');
     } else {
-      setAdminPinError('رمز الإدارة غير صحيح (الافتراضي: 2026).');
+      const sec = recordSecurityFailure('إدارة طلبات التجار', 'إدخال رمز إدارة غير صحيح');
+      setAdminPinError(
+        sec.autoLocked
+          ? 'تم تفعيل الإيقاف الوقائي التلقائي بسبب تكرار المحاولات الخاطئة.'
+          : 'رمز الإدارة غير صحيح (الافتراضي: 2026).'
+      );
     }
   };
 
@@ -656,6 +660,18 @@ export const AdvertiseMerchantModal: React.FC<AdvertiseMerchantModalProps> = ({
                       placeholder="مثال: تثبيت إعلان أجهزة طبية / ترويج مقطع عرض المتجر"
                       className="w-full min-h-[44px] bg-neutral-900 text-white text-xs rounded-xl px-3 py-2 border border-neutral-800 focus:border-cyan-400 focus:outline-hidden"
                     />
+                  </div>
+
+                  <div>
+                    <a
+                      href="https://sarix-dev.github.io/sari-x/privacy.html"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-400 hover:text-cyan-300 underline py-1"
+                    >
+                      <span>الاطلاع على ضوابط الإعلانات وسياسة الخصوصية</span>
+                      <i className="fa-solid fa-arrow-up-right-from-square text-[10px]" />
+                    </a>
                   </div>
 
                   <button

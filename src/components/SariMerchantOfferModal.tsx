@@ -24,6 +24,7 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
 }) => {
   const [form, setForm] = useState({
     sector: 'automotive' as MerchantOfferSectorId,
+    realEstateSub: 'houses' as 'houses' | 'land' | 'apartments',
     customSector: '',
     dealerName: '',
     model: '',
@@ -62,10 +63,21 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
     }
 
     const sectorMeta = SECTOR_TO_PRODUCT_CATEGORY[form.sector];
+    const realEstateLabelMap = {
+      houses: 'العقارات · بيوت',
+      land: 'العقارات · أراضي',
+      apartments: 'العقارات · شقق',
+    } as const;
     const resolvedCategoryLabel =
       form.sector === 'custom'
         ? form.customSector.trim()
+        : form.sector === 'realestate'
+        ? form.customSector.trim() || realEstateLabelMap[form.realEstateSub]
         : form.customSector.trim() || sectorMeta.label;
+    const resolvedImage =
+      form.sector === 'realestate' && form.realEstateSub !== 'houses'
+        ? '/src/assets/images/realestate_residential_tower_1797015459459.jpg'
+        : sectorMeta.image;
 
     const resolvedStoreName =
       form.dealerName.trim() || 'متجر أو معرض مستقل — ساري X';
@@ -81,8 +93,9 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
       price: resolvedPrice,
       currency: 'ر.س',
       category: sectorMeta.category,
+      ...(form.sector === 'realestate' ? { subCategory: form.realEstateSub } : {}),
       categoryLabel: resolvedCategoryLabel,
-      image: sectorMeta.image,
+      image: resolvedImage,
       seller: {
         name: resolvedStoreName,
         verified: true,
@@ -123,6 +136,7 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
 
     setForm({
       sector: 'automotive',
+      realEstateSub: 'houses',
       customSector: '',
       dealerName: '',
       model: '',
@@ -176,6 +190,7 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
               className="w-full bg-neutral-900 text-white text-xs rounded-xl px-3 py-2 border border-neutral-800 focus:border-cyan-500 focus:outline-hidden"
             >
               <option value="automotive">السيارات والمركبات</option>
+              <option value="realestate">العقارات (بيوت، أراضي، شقق)</option>
               <option value="electronics">الإلكترونيات والاتصالات</option>
               <option value="medical">أجهزة طبية</option>
               <option value="parts_gear">التجهيزات والقطع</option>
@@ -185,6 +200,34 @@ export const SariMerchantOfferModal: React.FC<SariMerchantOfferModalProps> = ({
               <option value="custom">مجال مخصص (اكتب نشاطك)</option>
             </select>
           </div>
+
+          {form.sector === 'realestate' && (
+            <div>
+              <label className="text-xs font-bold text-neutral-300 block mb-1">تصنيف العقار:</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: 'houses', label: 'بيوت' },
+                  { id: 'land', label: 'أراضي' },
+                  { id: 'apartments', label: 'شقق' },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() =>
+                      setForm({ ...form, realEstateSub: sub.id as 'houses' | 'land' | 'apartments' })
+                    }
+                    className={`py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      form.realEstateSub === sub.id
+                        ? 'bg-cyan-500 text-black border-cyan-400'
+                        : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:text-white'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="text-xs font-bold text-neutral-300 block mb-1">

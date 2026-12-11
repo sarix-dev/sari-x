@@ -707,7 +707,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       topSpeed: '325 km/h',
       status: 'السيارة الأساسية',
       color: 'Matte Obsidian Black',
-      image: '/src/assets/images/sari_amg_gt_1794172519974.jpg',
+      image: '/src/assets/images/modern_neutral_coupe_1797015457954.jpg',
     },
     {
       sectorId: 'luxury_suv',
@@ -718,7 +718,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       topSpeed: '240 km/h',
       status: 'سيارة الرحلات والمغامرات',
       color: 'Emerald Desert Green',
-      image: '/src/assets/images/sari_g63_brabus_1794172520067.jpg',
+      image: '/src/assets/images/modern_neutral_suv_1797015458219.jpg',
     },
     {
       sectorId: 'executive_sedan',
@@ -729,7 +729,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       topSpeed: '250 km/h',
       status: 'المقصورة الرئاسية',
       color: 'Two-Tone Obsidian / Diamond White',
-      image: '/src/assets/images/sari_maybach_night_1794172521009.jpg',
+      image: '/src/assets/images/modern_neutral_sedan_1797015458445.jpg',
     },
   ];
 
@@ -844,46 +844,84 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* Profile Header */}
-      <div className="relative p-5 flex flex-col items-center text-center border-b border-neutral-800/80">
-        {/* Smart Session Time Corner Widget (Isolated 1s tick) */}
-        <SessionTimeCornerWidget
-          fallbackSessionTime={sessionTime}
-          onResetSessionTime={onResetSessionTime}
-          onToast={showToast}
-        />
+      {/* Profile Cover Banner + Avatar Header */}
+      <div className="relative border-b border-neutral-800/80 bg-neutral-950">
+        {/* Prominent Full-Width Cover Banner */}
+        <div
+          className={`relative w-full overflow-hidden bg-neutral-950 transition-all duration-300 ${
+            currentProfile.coverImage ? 'h-48 sm:h-52' : 'h-28 sm:h-32'
+          }`}
+        >
+          {currentProfile.coverImage ? (
+            <img
+              src={currentProfile.coverImage}
+              alt="غلاف الملف الشخصي"
+              className="w-full h-full block object-cover object-center opacity-100"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="w-full h-full bg-linear-to-br from-[#0e1b30] via-[#131d2d] to-[#09090b]"
+            />
+          )}
 
-        <div className="relative mb-3">
-          <img
-            src={resolveUserAvatar(currentProfile)}
-            alt={currentProfile.name}
-            className="w-22 h-22 rounded-full object-cover object-center bg-neutral-950 border-3 border-cyan-400 shadow-xl transition-all"
-          />
           {!isReadOnlyProfile && (
             <button
+              type="button"
               onClick={() => {
                 setEditModalInitialTab('avatar');
                 setIsEditProfileOpen(true);
               }}
-              className="absolute -bottom-1 -right-1 bg-neutral-950 hover:bg-neutral-800 rounded-full p-1.5 border border-cyan-500/80 shadow-md text-cyan-400 cursor-pointer"
-              title="تغيير الصورة والملف"
+              className="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-xl bg-black/70 hover:bg-neutral-900 border border-white/15 hover:border-cyan-400/50 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-lg transition-colors"
+              title="تغيير صورة الغلاف أو الصورة الشخصية"
             >
-              <i className="fa-solid fa-camera text-[11px]" />
+              <i className="fa-solid fa-panorama text-cyan-400 text-[11px]" />
+              <span>{currentProfile.coverImage ? 'تعديل الغلاف' : 'إضافة غلاف'}</span>
             </button>
           )}
+
+          {/* Smart Session Time Corner Widget (Top Left, Isolated 1s tick) */}
+          <SessionTimeCornerWidget
+            fallbackSessionTime={sessionTime}
+            onResetSessionTime={onResetSessionTime}
+            onToast={showToast}
+          />
         </div>
 
-        <div className="flex items-center gap-1.5 mb-1">
-          <h2 className="text-base font-black text-white">{currentProfile.name}</h2>
-          {currentProfile.verified && (
-            <i className="fa-solid fa-circle-check text-cyan-400 text-sm" />
-          )}
-        </div>
-        <div className="text-xs font-mono text-neutral-400 mb-2">@{currentProfile.handle}</div>
+        {/* Overlapping Circular Avatar + Profile Identity Body */}
+        <div className="px-5 pb-5 flex flex-col items-center text-center relative z-10 -mt-12">
+          <div className="relative mb-3">
+            <img
+              src={resolveUserAvatar(currentProfile)}
+              alt={currentProfile.name}
+              className="w-24 h-24 rounded-full object-cover object-center bg-neutral-950 ring-4 ring-neutral-950 border-3 border-cyan-400 shadow-[0_8px_28px_rgba(0,0,0,0.85)] transition-all"
+            />
+            {!isReadOnlyProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditModalInitialTab('avatar');
+                  setIsEditProfileOpen(true);
+                }}
+                className="absolute -bottom-0.5 -right-0.5 w-8 h-8 bg-neutral-950 hover:bg-neutral-800 rounded-full flex items-center justify-center border-2 border-cyan-400 shadow-lg text-cyan-300 cursor-pointer"
+                title="تغيير الصورة الشخصية والغلاف"
+              >
+                <i className="fa-solid fa-camera text-xs" />
+              </button>
+            )}
+          </div>
 
-        <p className="text-xs text-neutral-300 max-w-xs leading-relaxed mb-3">
-          {currentProfile.bio}
-        </p>
+          <div className="flex items-center gap-1.5 mb-1">
+            <h2 className="text-base font-black text-white">{currentProfile.name}</h2>
+            {currentProfile.verified && (
+              <i className="fa-solid fa-circle-check text-cyan-400 text-sm" />
+            )}
+          </div>
+          <div className="text-xs font-mono text-neutral-400 mb-2">@{currentProfile.handle}</div>
+
+          <p className="text-xs text-neutral-300 max-w-xs leading-relaxed mb-3">
+            {currentProfile.bio}
+          </p>
 
         {!isReadOnlyProfile && (!currentProfile.phone?.trim() || !currentProfile.email?.trim()) && (
           <button
@@ -1353,6 +1391,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <span>تواصل</span>
             </button>
           </div>
+        </div>
+
+        <a
+          href="https://sarix-dev.github.io/sari-x/privacy.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full max-w-xs mt-2 py-2 px-3 rounded-xl bg-neutral-900/70 hover:bg-neutral-900 border border-neutral-800 text-[11px] font-bold text-neutral-300 hover:text-cyan-300 flex items-center justify-between transition-colors"
+        >
+          <span>سياسة الخصوصية وإخلاء المسؤولية</span>
+          <i className="fa-solid fa-arrow-up-right-from-square text-[10px] text-cyan-400" />
+        </a>
         </div>
       </div>
 

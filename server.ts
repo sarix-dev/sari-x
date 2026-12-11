@@ -123,6 +123,25 @@ interface SharedUserRecord {
   updatedAt: number;
 }
 
+interface SharedEmergencyStateStore {
+  isEmergencyLocked: boolean;
+  lockReason: string;
+  triggeredBy: "owner_manual" | "auto_security_shield" | "central_remote";
+  autoProtectEnabled: boolean;
+  failedAttemptsCount: number;
+  failedThreshold: number;
+  lastAttemptAt: number | null;
+  lockedAt: number | null;
+  updatedAt: number;
+  securityLogs: Array<{
+    id: string;
+    source: string;
+    detail: string;
+    severity: "warning" | "critical" | "resolved";
+    timestamp: number;
+  }>;
+}
+
 interface SharedSyncStore {
   posts: Array<Record<string, unknown> & { id: string }>;
   deletedIds: string[];
@@ -131,6 +150,8 @@ interface SharedSyncStore {
   adOrders: Array<Record<string, unknown> & { id: string }>;
   adChannels: Array<Record<string, unknown> & { id: string }>;
   adAdminWhatsApp: string;
+  ownerPin: string;
+  emergencyState: SharedEmergencyStateStore;
   live: {
     isActive: boolean;
     title: string;
@@ -139,6 +160,28 @@ interface SharedSyncStore {
     likesCount: number;
     comments: SharedLiveCommentStore[];
     updatedAt: number;
+  };
+}
+
+function normalizeServerOwnerPin(raw: string): string {
+  return (raw || "")
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
+function createDefaultEmergencyState(): SharedEmergencyStateStore {
+  return {
+    isEmergencyLocked: false,
+    lockReason: "التطبيق متوقف مؤقتاً لأعمال الصيانة والتحديث الأمني الشامل. نعود إليكم قريباً.",
+    triggeredBy: "owner_manual",
+    autoProtectEnabled: true,
+    failedAttemptsCount: 0,
+    failedThreshold: 5,
+    lastAttemptAt: null,
+    lockedAt: null,
+    updatedAt: 0,
+    securityLogs: [],
   };
 }
 
@@ -241,6 +284,8 @@ function createDefaultSyncStore(): SharedSyncStore {
     adOrders: [],
     adChannels: [],
     adAdminWhatsApp: "730344734",
+    ownerPin: "2026",
+    emergencyState: createDefaultEmergencyState(),
     live: {
       isActive: false,
       title: "بث ساري X المباشر",
@@ -257,6 +302,12 @@ function loadSharedSyncStore(): SharedSyncStore {
   try {
     if (fs.existsSync(SHARED_SYNC_PATH)) {
       const raw = JSON.parse(fs.readFileSync(SHARED_SYNC_PATH, "utf-8")) as Partial<SharedSyncStore>;
+      const defaultEmergency = createDefaultEmergencyState();
+      const rawEmergency = raw.emergencyState;
+      const cleanPin =
+        typeof raw.ownerPin === "string"
+          ? normalizeServerOwnerPin(raw.ownerPin)
+          : "";
       return {
         posts: Array.isArray(raw.posts) ? raw.posts : [],
         deletedIds: Array.isArray(raw.deletedIds) ? raw.deletedIds : [],
@@ -268,6 +319,25 @@ function loadSharedSyncStore(): SharedSyncStore {
           typeof raw.adAdminWhatsApp === "string" && raw.adAdminWhatsApp.trim()
             ? raw.adAdminWhatsApp.trim()
             : "730344734",
+        ownerPin: cleanPin.length >= 4 ? cleanPin : "2026",
+        emergencyState:
+          rawEmergency && typeof rawEmergency === "object"
+            ? {
+                ...defaultEmergency,
+                ...rawEmergency,
+                isEmergencyLocked: Boolean(rawEmergency.isEmergencyLocked),
+                autoProtectEnabled: rawEmergency.autoProtectEnabled !== false,
+                failedAttemptsCount: Math.max(0, Number(rawEmergency.failedAttemptsCount) || 0),
+                failedThreshold: Math.max(3, Math.min(10, Number(rawEmergency.failedThreshold) || 5)),
+                lockReason:
+                  typeof rawEmergency.lockReason === "string" && rawEmergency.lockReason.trim()
+                    ? rawEmergency.lockReason.trim().slice(0, 320)
+                    : defaultEmergency.lockReason,
+                securityLogs: Array.isArray(rawEmergency.securityLogs)
+                  ? rawEmergency.securityLogs.slice(0, 25)
+                  : [],
+              }
+            : defaultEmergency,
         live:
           raw.live && typeof raw.live === "object"
             ? {
@@ -1153,6 +1223,97 @@ async function startServer() {
     res.json({ ok: true, channels: sharedStore.adChannels, adminWhatsApp: sharedStore.adAdminWhatsApp });
   });
 
+  app.get("/api/system/emergency-state", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.json({
+      ok: true,
+      state: sharedStore.emergencyState,
+      serverTime: Date.now(),
+    });
+  });
+
+  app.post("/api/system/emergency-state", (req: Request, res: Response) => {
+    const incoming = req.body?.state as Partial<SharedEmergencyStateStore> | undefined;
+    if (!incoming || typeof incoming !== "object") {
+      res.status(400).json({ error: "INVALID_EMERGENCY_STATE" });
+      return;
+    }
+    const prev = sharedStore.emergencyState;
+    const defaultEmergency = createDefaultEmergencyState();
+    const nextState: SharedEmergencyStateStore = {
+      ...prev,
+      isEmergencyLocked:
+        typeof incoming.isEmergencyLocked === "boolean"
+          ? incoming.isEmergencyLocked
+          : prev.isEmergencyLocked,
+      lockReason:
+        typeof incoming.lockReason === "string" && incoming.lockReason.trim()
+          ? incoming.lockReason.trim().slice(0, 320)
+          : prev.lockReason || defaultEmergency.lockReason,
+      triggeredBy:
+        incoming.triggeredBy === "auto_security_shield" ||
+        incoming.triggeredBy === "central_remote" ||
+        incoming.triggeredBy === "owner_manual"
+          ? incoming.triggeredBy
+          : prev.triggeredBy,
+      autoProtectEnabled:
+        typeof incoming.autoProtectEnabled === "boolean"
+          ? incoming.autoProtectEnabled
+          : prev.autoProtectEnabled,
+      failedAttemptsCount:
+        typeof incoming.failedAttemptsCount === "number" && Number.isFinite(incoming.failedAttemptsCount)
+          ? Math.max(0, Math.round(incoming.failedAttemptsCount))
+          : prev.failedAttemptsCount,
+      failedThreshold:
+        typeof incoming.failedThreshold === "number" && Number.isFinite(incoming.failedThreshold)
+          ? Math.max(3, Math.min(10, Math.round(incoming.failedThreshold)))
+          : prev.failedThreshold,
+      lastAttemptAt:
+        incoming.lastAttemptAt === null || typeof incoming.lastAttemptAt === "number"
+          ? incoming.lastAttemptAt
+          : prev.lastAttemptAt,
+      lockedAt:
+        incoming.lockedAt === null || typeof incoming.lockedAt === "number"
+          ? incoming.lockedAt
+          : prev.lockedAt,
+      updatedAt: Date.now(),
+      securityLogs: Array.isArray(incoming.securityLogs)
+        ? incoming.securityLogs.slice(0, 25)
+        : prev.securityLogs,
+    };
+    sharedStore.emergencyState = nextState;
+    persistSharedSyncStore();
+    broadcastSyncEvent({ type: "emergency_state", emergencyState: nextState });
+    res.json({ ok: true, state: nextState });
+  });
+
+  app.post("/api/system/verify-owner-pin", (req: Request, res: Response) => {
+    const rawPin = typeof req.body?.pin === "string" ? req.body.pin : "";
+    const entered = normalizeServerOwnerPin(rawPin);
+    const activePin = normalizeServerOwnerPin(sharedStore.ownerPin || "2026") || "2026";
+    const valid = Boolean(entered) && entered === activePin;
+    res.json({ ok: true, valid });
+  });
+
+  app.post("/api/system/owner-pin", (req: Request, res: Response) => {
+    const rawCurrent = typeof req.body?.currentPin === "string" ? req.body.currentPin : "";
+    const rawNext = typeof req.body?.newPin === "string" ? req.body.newPin : "";
+    const enteredCurrent = normalizeServerOwnerPin(rawCurrent);
+    const cleanNext = normalizeServerOwnerPin(rawNext);
+    const activePin = normalizeServerOwnerPin(sharedStore.ownerPin || "2026") || "2026";
+    if (!enteredCurrent || enteredCurrent !== activePin) {
+      res.status(403).json({ error: "INVALID_CURRENT_PIN" });
+      return;
+    }
+    if (cleanNext.length < 4 || cleanNext.length > 24) {
+      res.status(400).json({ error: "INVALID_NEW_PIN" });
+      return;
+    }
+    sharedStore.ownerPin = cleanNext;
+    persistSharedSyncStore();
+    res.json({ ok: true });
+  });
+
   app.post("/api/ai/transcribe-captions", async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {
@@ -1398,32 +1559,49 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== "production") {
-    const UPDATED_FILES_FOR_EXPORT = [
-      "vite.config.ts",
-      "capacitor.config.ts",
-      "server.ts",
-      "src/index.css",
-      "src/types.ts",
-      "src/App.tsx",
-      "src/utils/sessionTimeTracker.ts",
-      "src/components/SettingsModal.tsx",
-      "src/components/EditProfileModal.tsx",
-      "src/components/SponsorsPortalModal.tsx",
-      "src/components/AuthPortalModal.tsx",
-      "src/components/SariProfileLinkSection.tsx",
-      "src/components/ProfileView.tsx",
-      "src/components/SearchModal.tsx",
-      "src/components/MessagesView.tsx",
-      "src/components/VideoPlayerCard.tsx",
-      "src/components/DiscoverView.tsx",
-      "src/data/marketProducts.ts",
-      "src/data/marketUserOffers.ts",
-      "src/data/merchantAdOrders.ts",
-      "src/components/SariMerchantOfferModal.tsx",
-      "src/components/AdvertiseMerchantModal.tsx",
-      "src/assets/images/medical_bp_monitor_1796819536493.jpg",
-      "src/assets/images/medical_oximeter_nebulizer_1796819536942.jpg",
-    ];
+    const collectDirFiles = (relDir: string, filterFn?: (relPath: string) => boolean): string[] => {
+      const absDir = path.resolve(__dirname, relDir);
+      if (!fs.existsSync(absDir)) return [];
+      const results: string[] = [];
+      const walk = (currentAbs: string, currentRel: string) => {
+        for (const entry of fs.readdirSync(currentAbs, { withFileTypes: true })) {
+          const nextAbs = path.join(currentAbs, entry.name);
+          const nextRel = path.posix.join(currentRel, entry.name);
+          if (entry.isDirectory()) {
+            walk(nextAbs, nextRel);
+          } else if (!filterFn || filterFn(nextRel)) {
+            results.push(nextRel);
+          }
+        }
+      };
+      walk(absDir, relDir);
+      return results.sort();
+    };
+
+    const getUpdatedFilesForExport = (): string[] => {
+      const rootFiles = [
+        "vite.config.ts",
+        "capacitor.config.ts",
+        "server.ts",
+        "index.html",
+        "package.json",
+        "tsconfig.json",
+        "metadata.json",
+        ".env.example",
+      ];
+      const srcFiles = collectDirFiles("src");
+      const publicFiles = collectDirFiles("public", (relPath) => {
+        if (relPath === "public/assets/sari-x-icon.svg") return false;
+        if (relPath.startsWith("public/assets/aistudio/")) {
+          return (
+            relPath === "public/assets/aistudio/ic_launcher_43b8b8d6.png" ||
+            relPath === "public/assets/aistudio/1795362299344_f7d49d07.jpg"
+          );
+        }
+        return true;
+      });
+      return [...rootFiles, ...srcFiles, ...publicFiles];
+    };
 
     const buildPosixTarHeader = (relPath: string, size: number, mtimeMs: number): Buffer => {
       const header = Buffer.alloc(512, 0);
@@ -1445,10 +1623,10 @@ async function startServer() {
       return header;
     };
 
-    app.get("/__dev-export-updates.tar.gz", (_req: Request, res: Response) => {
+    const handleDevExportTar = (_req: Request, res: Response) => {
       try {
         const chunks: Buffer[] = [];
-        for (const relPath of UPDATED_FILES_FOR_EXPORT) {
+        for (const relPath of getUpdatedFilesForExport()) {
           const absPath = path.resolve(__dirname, relPath);
           if (!fs.existsSync(absPath)) continue;
           const stat = fs.statSync(absPath);
@@ -1469,7 +1647,10 @@ async function startServer() {
       } catch (err) {
         res.status(500).json({ error: String(err) });
       }
-    });
+    };
+
+    app.get("/__dev-export-updates.tar.gz", handleDevExportTar);
+    app.get("/api/export-sari-x-updates.tar.gz", handleDevExportTar);
 
     app.get("/@vite-plugin-pwa/pwa-entry-point-loaded", (_req: Request, res: Response) => {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");

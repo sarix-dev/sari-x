@@ -6,8 +6,29 @@ import { isVideoMediaUrl } from '../services/waveformService.ts';
 import { SariOwnerQuickPanel } from './SariOwnerQuickPanel.tsx';
 import { SariProfileLinkSection } from './SariProfileLinkSection.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { SariAuthSession } from './AuthPortalModal.tsx';
+import { isOfficialOwnerIdentity } from '../utils/emergencySystem.ts';
 import { SARI_FOUNDER_AVATAR, SARI_NEUTRAL_AVATAR, resolveUserAvatar } from '../utils/avatarUtils.ts';
 import { DEFAULT_LIVE_BACKEND_URL, resolvePublicAppUrl } from '../config/apiConfig.ts';
+import {
+  AppLanguageEntry,
+  DOWNLOADABLE_LANGUAGE_PACKS,
+  applyDocumentLanguageDirection,
+  getAllAvailableAppLanguages,
+  readCustomAppLanguages,
+  readStoredAppLanguage,
+  saveCustomAppLanguages,
+} from '../utils/appLanguage.ts';
+import {
+  DEFAULT_WALLET_PRICING_CONFIG,
+  OwnerWalletPricingConfig,
+  WALLET_CONFIG_UPDATED_EVENT,
+  WALLET_CURRENCY_OPTIONS,
+  WalletCoinPackage,
+  formatWalletPrice,
+  readWalletPricingConfig,
+  saveWalletPricingConfig,
+} from '../utils/walletConfig.ts';
 import {
   PLAYBACK_PREF_UPDATED_EVENT,
   VIDEO_QUALITY_OPTIONS,
@@ -36,6 +57,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onOpenMonetization?: () => void;
   userProfile?: UserProfile;
+  authSession?: SariAuthSession | null;
   onUpdateProfile?: (updated: UserProfile) => void;
   onOpenSponsorsPortal?: (tab?: 'onboarding' | 'showcase' | 'contact') => void;
   onOpenAdvertiseMerchant?: (tab?: 'order' | 'orders_admin') => void;
@@ -178,6 +200,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onOpenMonetization,
   userProfile,
+  authSession = null,
   onUpdateProfile,
   onOpenSponsorsPortal,
   onOpenAdvertiseMerchant,
@@ -192,6 +215,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [currentScreen, setCurrentScreen] = useState<SubScreen>('main');
   const [searchQuery, setSearchQuery] = useState('');
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [secretOwnerUnlocked, setSecretOwnerUnlocked] = useState(false);
+  const [versionTapCount, setVersionTapCount] = useState(0);
 
   const safeUserProfile: UserProfile = {
     ...PRESET_ACCOUNTS[3].profile,
@@ -236,6 +261,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [earningsSarBalance] = useState<number>(84650.0);
   const [selectedCoinPackage, setSelectedCoinPackage] = useState<number | null>(null);
   const [walletTab, setWalletTab] = useState<'recharge' | 'history'>('recharge');
+  const [walletPricing, setWalletPricing] = useState<OwnerWalletPricingConfig>(() =>
+    readWalletPricingConfig()
+  );
+  const [ownerWalletEditorOpen, setOwnerWalletEditorOpen] = useState(false);
+  const [draftWalletPricing, setDraftWalletPricing] = useState<OwnerWalletPricingConfig>(() =>
+    readWalletPricingConfig()
+  );
+
+  useEffect(() => {
+    const syncWalletConfig = () => {
+      const latest = readWalletPricingConfig();
+      setWalletPricing(latest);
+      setDraftWalletPricing(latest);
+    };
+    window.addEventListener(WALLET_CONFIG_UPDATED_EVENT, syncWalletConfig);
+    window.addEventListener('storage', syncWalletConfig);
+    return () => {
+      window.removeEventListener(WALLET_CONFIG_UPDATED_EVENT, syncWalletConfig);
+      window.removeEventListener('storage', syncWalletConfig);
+    };
+  }, []);
 
   // Manage Posts State
   const [postPrivacyMap, setPostPrivacyMap] = useState<Record<string, 'global_explore' | 'public' | 'friends' | 'private'>>(
@@ -514,10 +560,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isDataSaverEnabled, setIsDataSaverEnabled] = useState<boolean>(
     () => savedPrefs.isDataSaverEnabled ?? false
   );
-  const [currentLang, setCurrentLang] = useState<'ar' | 'en' | 'fr' | 'tr'>(
-    () => savedPrefs.currentLang ?? 'ar'
+  const [currentLang, setCurrentLang] = useState<string>(
+    () => savedPrefs.currentLang ?? readStoredAppLanguage()
   );
+  const [availableLanguages, setAvailableLanguages] = useState<AppLanguageEntry[]>(() =>
+    getAllAvailableAppLanguages()
+  );
+  const [langSearchQuery, setLangSearchQuery] = useState('');
+  const [showAddLangPanel, setShowAddLangPanel] = useState(false);
+  const [customLangName, setCustomLangName] = useState('');
+  const [customLangCode, setCustomLangCode] = useState('');
+  const [customLangDir, setCustomLangDir] = useState<'rtl' | 'ltr'>('ltr');
   const [helpReportText, setHelpReportText] = useState('');
+
+  useEffect(() => {
+    applyDocumentLanguageDirection(currentLang);
+  }, [currentLang]);
 
   // Audience & Privacy & Logo Badges
   const [isPrivateAccount, setIsPrivateAccount] = useState<boolean>(
@@ -630,7 +688,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   ]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setVersionTapCount(0);
+      setSecretOwnerUnlocked(false);
+      if (currentScreen === 'owner_quick_panel') {
+        setCurrentScreen('main');
+      }
+      return;
+    }
     const onHardwareBack = (e: Event) => {
       if (e.defaultPrevented) return;
       if (isEditProfileOpen) {
@@ -649,9 +714,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const isOfficialOwner = isOfficialOwnerIdentity({
+    profile: localProfile,
+    authSession,
+  });
+  const canAccessOwnerPanel = isOfficialOwner || secretOwnerUnlocked;
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 2800);
+  };
+
+  const handleVersionTapUnlock = () => {
+    setVersionTapCount((prev) => {
+      const next = prev + 1;
+      if (next >= 7) {
+        setSecretOwnerUnlocked(true);
+        showToast('تم تفعيل وضع المالك السري — يمكنك الآن الدخول لإعدادات النظام المتقدمة ✓');
+        setCurrentScreen('owner_quick_panel');
+        return 0;
+      }
+      if (next >= 4) {
+        showToast(`متبقي ${7 - next} ضغطات لفتح وضع المالك السري`);
+      }
+      return next;
+    });
   };
 
   const handleSaveProfile = (updated: UserProfile) => {
@@ -660,19 +747,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     showToast('تم حفظ وتحديث بيانات الملف الشخصي بنجاح!');
   };
 
-  const coinPackages = [
-    { id: 1, coins: 70, price: '3.99 ر.س', bonus: '' },
-    { id: 2, coins: 350, price: '19.99 ر.س', bonus: '+15 مجاناً' },
-    { id: 3, coins: 700, price: '39.99 ر.س', bonus: '+40 مجاناً' },
-    { id: 4, coins: 1400, price: '79.99 ر.س', bonus: '+100 مجاناً' },
-    { id: 5, coins: 3500, price: '199.99 ر.س', bonus: '+300 مجاناً' },
-    { id: 6, coins: 17500, price: '999.00 ر.س', bonus: '+2,000 VIP' },
-  ];
+  const coinPackages = walletPricing.packages.map((pkg) => ({
+    ...pkg,
+    price: formatWalletPrice(pkg.amount, walletPricing.currencySymbol),
+  }));
 
   const transactionHistory = [
-    { id: 'tx-1', title: 'شحن رصيد عملات ساري X', date: 'اليوم، 14:10', amount: '+700 عملة', type: 'in', price: '39.99 ر.س' },
+    { id: 'tx-1', title: 'شحن رصيد عملات ساري X', date: 'اليوم، 14:10', amount: '+700 عملة', type: 'in', price: formatWalletPrice(39.99, walletPricing.currencySymbol) },
     { id: 'tx-2', title: 'إرسال هدية التاج الملكي في البث', date: 'أمس، 22:45', amount: '-1,200 عملة', type: 'out' },
-    { id: 'tx-3', title: 'مكافأة صندوق صناع المحتوى', date: '5 نوفمبر', amount: '+12,400 ر.س', type: 'cash' },
+    { id: 'tx-3', title: 'مكافأة صندوق صناع المحتوى', date: '5 نوفمبر', amount: `+12,400 ${walletPricing.currencySymbol}`, type: 'cash' },
   ];
 
   const handleClearCache = () => {
@@ -682,7 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleBuyCoins = (pkg: typeof coinPackages[0]) => {
     setCoinsBalance((prev) => prev + pkg.coins);
-    showToast(`تم شحن ${pkg.coins} عملة ساري X بنجاح!`);
+    showToast(`تم شحن ${pkg.coins.toLocaleString()} عملة ساري X (${pkg.price}) بنجاح!`);
     setSelectedCoinPackage(null);
   };
 
@@ -1607,6 +1690,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
+                {matchSearch('سياسة الخصوصية وإخلاء المسؤولية قوانين رابط') && (
+                  <a
+                    href="https://sarix-dev.github.io/sari-x/privacy.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between p-3 hover:bg-neutral-900 cursor-pointer border-b border-neutral-800/40"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-xs">
+                        <i className="fa-solid fa-shield-halved" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-white">سياسة الخصوصية وإخلاء المسؤولية</div>
+                        <div className="text-[10px] text-neutral-400">عرض الوثيقة الرسمية في نافذة جديدة</div>
+                      </div>
+                    </div>
+                    <i className="fa-solid fa-arrow-up-right-from-square text-cyan-400 text-xs" />
+                  </a>
+                )}
+
                 {matchSearch('تبديل الحساب حسابات أخرى') && (
                   <div
                     onClick={() => setCurrentScreen('switch_account')}
@@ -1628,7 +1731,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {matchSearch('حول منصة ساري X') && (
                   <div
                     onClick={() => setCurrentScreen('about_sari')}
-                    className="flex items-center justify-between p-3 hover:bg-neutral-900 cursor-pointer border-b border-neutral-800/40"
+                    className={`flex items-center justify-between p-3 hover:bg-neutral-900 cursor-pointer ${
+                      canAccessOwnerPanel ? 'border-b border-neutral-800/40' : ''
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-xl bg-neutral-800 flex items-center justify-center">
@@ -1643,25 +1748,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-                {matchSearch('إعدادات النظام المتقدمة المالك قفل الطوارئ PIN') && (
-                  <div
-                    onClick={() => setCurrentScreen('owner_quick_panel')}
-                    className="flex items-center justify-between p-3 hover:bg-neutral-900 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs">
-                        <i className="fa-solid fa-key" />
+                {canAccessOwnerPanel &&
+                  matchSearch('إعدادات النظام المتقدمة المالك قفل الطوارئ PIN') && (
+                    <div
+                      onClick={() => setCurrentScreen('owner_quick_panel')}
+                      className="flex items-center justify-between p-3 hover:bg-neutral-900 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs">
+                          <i className="fa-solid fa-key" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-white">إعدادات النظام المتقدمة (المالك)</div>
+                          <div className="text-[10px] text-amber-300/90">لوحة المالك السرية ونظام الطوارئ</div>
+                        </div>
                       </div>
-                      <div>
-                        <div className="text-xs font-bold text-white">إعدادات النظام المتقدمة</div>
-                        <div className="text-[10px] text-neutral-400">محمي برمز التحقق الإداري</div>
-                      </div>
+                      <i className="fa-solid fa-chevron-left text-amber-400 text-xs" />
                     </div>
-                    <span className="text-[9px] bg-zinc-900 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-bold">
-                      محمي
-                    </span>
-                  </div>
-                )}
+                  )}
               </div>
 
               {/* Logout */}
@@ -2434,6 +2538,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 طلب تنزيل نسخة من بياناتي (Download Your Data)
               </button>
+              <a
+                href="https://sarix-dev.github.io/sari-x/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <span>سياسة الخصوصية وإخلاء المسؤولية</span>
+                <i className="fa-solid fa-arrow-up-right-from-square text-[10px]" />
+              </a>
             </div>
           )}
 
@@ -2444,6 +2557,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <p>1. يحق لمستخدمي ساري X نشر مقاطع السيارات والمنتجات التجارية بما يلتزم بالأنظمة المرورية والسلامة العامة.</p>
               <p>2. جميع معاملات الشراء والسحب الدولي تخضع لسياسات مكافحة الاحتيال والتحقق الآمن.</p>
               <p>3. منصة ساري X منصة عرض وتواصل مستقلة مفتوحة لجميع المجالات والأنشطة؛ كل مشترك مسؤول عن عروضه ونشاطه في مجاله ولا تتبع المنصة أو تمثل أي شركة مصنّعة، وحقوق العلامات التجارية محفوظة لمالكيها.</p>
+              <a
+                href="https://sarix-dev.github.io/sari-x/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-400 hover:text-cyan-300 underline pt-1"
+              >
+                <span>سياسة الخصوصية وإخلاء المسؤولية</span>
+                <i className="fa-solid fa-arrow-up-right-from-square text-[10px]" />
+              </a>
             </div>
           )}
 
@@ -2484,7 +2606,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {currentScreen === 'wallet_balance' && (
             <div className="space-y-3.5 animate-in fade-in">
               <div className="p-4 rounded-2xl bg-linear-to-br from-neutral-900 via-amber-950/30 to-neutral-900 border border-amber-500/40 text-center">
-                <div className="text-[11px] text-neutral-400 font-bold mb-1">إجمالي رصيد العملات</div>
+                <div className="text-[11px] text-neutral-400 font-bold mb-1">
+                  إجمالي رصيد العملات · العملة المعتمدة: {walletPricing.currencyLabel}
+                </div>
                 <div className="text-3xl font-black text-amber-400 font-mono flex items-center justify-center gap-2 mb-2">
                   <i className="fa-solid fa-coins text-2xl" />
                   <span>{coinsBalance.toLocaleString()}</span>
@@ -2496,10 +2620,165 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] text-neutral-400 block">أرباح الحساب:</span>
-                    <span className="font-mono text-emerald-400 font-bold">{earningsSarBalance.toLocaleString()} ر.س</span>
+                    <span className="font-mono text-emerald-400 font-bold">
+                      {earningsSarBalance.toLocaleString()} {walletPricing.currencySymbol}
+                    </span>
                   </div>
                 </div>
               </div>
+
+              {canAccessOwnerPanel && (
+                <div className="rounded-2xl bg-neutral-900/90 border border-amber-500/40 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <i className="fa-solid fa-sliders text-amber-400 text-xs" />
+                      <span className="text-xs font-black text-amber-300">
+                        تعديل الأسعار والعملة (تحكم المالك)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftWalletPricing(walletPricing);
+                        setOwnerWalletEditorOpen((prev) => !prev);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      {ownerWalletEditorOpen ? 'إغلاق المحرر' : 'تعديل الباقات والعملة'}
+                    </button>
+                  </div>
+
+                  {ownerWalletEditorOpen && (
+                    <div className="space-y-3 pt-2 border-t border-neutral-800">
+                      <div>
+                        <label className="block text-[11px] text-neutral-300 font-bold mb-1">
+                          اختيار عملة العرض والشحن:
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {WALLET_CURRENCY_OPTIONS.map((curr) => (
+                            <button
+                              key={curr.code}
+                              type="button"
+                              onClick={() =>
+                                setDraftWalletPricing((prev) => ({
+                                  ...prev,
+                                  currencyCode: curr.code,
+                                  currencySymbol: curr.symbol,
+                                  currencyLabel: curr.label,
+                                }))
+                              }
+                              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border text-right cursor-pointer ${
+                                draftWalletPricing.currencyCode === curr.code
+                                  ? 'bg-amber-400 text-black border-amber-300'
+                                  : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:text-white'
+                              }`}
+                            >
+                              {curr.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-[11px] text-neutral-300 font-bold">
+                          تخصيص أسعار وكميات الباقات:
+                        </span>
+                        {draftWalletPricing.packages.map((pkg, idx) => (
+                          <div
+                            key={pkg.id}
+                            className="grid grid-cols-3 gap-1.5 items-center bg-neutral-950 p-2 rounded-xl border border-neutral-800 text-[11px]"
+                          >
+                            <div>
+                              <span className="text-[9px] text-neutral-500 block">العملات</span>
+                              <input
+                                type="number"
+                                min={1}
+                                value={pkg.coins}
+                                onChange={(e) => {
+                                  const nextVal = Math.max(1, Number(e.target.value) || 1);
+                                  setDraftWalletPricing((prev) => ({
+                                    ...prev,
+                                    packages: prev.packages.map((p, i) =>
+                                      i === idx ? { ...p, coins: nextVal } : p
+                                    ),
+                                  }));
+                                }}
+                                className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-2 py-1 text-white font-mono text-xs"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[9px] text-neutral-500 block">
+                                السعر ({draftWalletPricing.currencySymbol})
+                              </span>
+                              <input
+                                type="number"
+                                min={0.1}
+                                step="0.01"
+                                value={pkg.amount}
+                                onChange={(e) => {
+                                  const nextPrice = Math.max(0.1, Number(e.target.value) || 0.1);
+                                  setDraftWalletPricing((prev) => ({
+                                    ...prev,
+                                    packages: prev.packages.map((p, i) =>
+                                      i === idx ? { ...p, amount: nextPrice } : p
+                                    ),
+                                  }));
+                                }}
+                                className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-2 py-1 text-amber-300 font-mono text-xs"
+                              />
+                            </div>
+                            <div>
+                              <span className="text-[9px] text-neutral-500 block">الإضافة المجانية</span>
+                              <input
+                                type="text"
+                                value={pkg.bonus}
+                                onChange={(e) => {
+                                  const nextBonus = e.target.value;
+                                  setDraftWalletPricing((prev) => ({
+                                    ...prev,
+                                    packages: prev.packages.map((p, i) =>
+                                      i === idx ? { ...p, bonus: nextBonus } : p
+                                    ),
+                                  }));
+                                }}
+                                placeholder="+مجاناً"
+                                className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-2 py-1 text-white text-xs"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const saved = saveWalletPricingConfig(draftWalletPricing);
+                            setWalletPricing(saved);
+                            setOwnerWalletEditorOpen(false);
+                            showToast('تم حفظ أسعار الباقات والعملة بنجاح ✓');
+                          }}
+                          className="flex-1 min-h-[40px] rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs cursor-pointer"
+                        >
+                          حفظ الأسعار والعملة
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const restored = saveWalletPricingConfig(DEFAULT_WALLET_PRICING_CONFIG);
+                            setWalletPricing(restored);
+                            setDraftWalletPricing(restored);
+                            showToast('تمت استعادة الأسعار الافتراضية');
+                          }}
+                          className="min-h-[40px] px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-[11px] cursor-pointer"
+                        >
+                          افتراضي
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-1 p-1 bg-neutral-900 rounded-xl border border-neutral-800 text-xs font-bold">
                 <button
@@ -2519,31 +2798,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {walletTab === 'recharge' ? (
-                <div className="grid grid-cols-2 gap-2">
-                  {coinPackages.map((pkg) => (
-                    <div
-                      key={pkg.id}
-                      onClick={() => setSelectedCoinPackage(pkg.id)}
-                      className={`p-3 rounded-2xl border cursor-pointer ${
-                        selectedCoinPackage === pkg.id ? 'border-amber-400 bg-amber-950/40' : 'border-neutral-800 bg-neutral-900'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-white text-sm font-mono">{pkg.coins.toLocaleString()}</span>
-                        {pkg.bonus && <span className="text-[9px] bg-red-950 text-red-400 px-1 rounded">{pkg.bonus}</span>}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleBuyCoins(pkg);
-                        }}
-                        className="mt-2 w-full py-1.5 rounded-xl bg-amber-500 text-black text-xs font-black cursor-pointer"
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    {coinPackages.map((pkg) => (
+                      <div
+                        key={pkg.id}
+                        onClick={() => setSelectedCoinPackage(pkg.id)}
+                        className={`p-3 rounded-2xl border cursor-pointer ${
+                          selectedCoinPackage === pkg.id ? 'border-amber-400 bg-amber-950/40' : 'border-neutral-800 bg-neutral-900'
+                        }`}
                       >
-                        {pkg.price}
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-white text-sm font-mono">{pkg.coins.toLocaleString()}</span>
+                          {pkg.bonus && <span className="text-[9px] bg-red-950 text-red-400 px-1 rounded">{pkg.bonus}</span>}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleBuyCoins(pkg);
+                          }}
+                          className="mt-2 w-full py-1.5 rounded-xl bg-amber-500 text-black text-xs font-black cursor-pointer"
+                        >
+                          {pkg.price}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-neutral-900/70 border border-neutral-800 text-[10px] text-neutral-400 text-center">
+                    {walletPricing.gatewayNote}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -2960,29 +3244,219 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {currentScreen === 'language_select' && (
-            <div className="space-y-2 animate-in fade-in">
-              {(
-                [
-                  { id: 'ar', label: 'العربية (Arabic)' },
-                  { id: 'en', label: 'English (US / UK)' },
-                  { id: 'fr', label: 'Français (French)' },
-                  { id: 'tr', label: 'Türkçe (Turkish)' },
-                ] as const
-              ).map((lang) => (
-                <div
-                  key={lang.id}
-                  onClick={() => {
-                    setCurrentLang(lang.id);
-                    showToast(`تم اختيار اللغة: ${lang.label}`);
-                  }}
-                  className={`p-3.5 rounded-2xl border flex items-center justify-between cursor-pointer ${
-                    currentLang === lang.id ? 'bg-cyan-950/50 border-cyan-400 text-white' : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                  }`}
-                >
-                  <span className="text-xs font-bold">{lang.label}</span>
-                  {currentLang === lang.id && <i className="fa-solid fa-check text-cyan-400" />}
+            <div className="space-y-3 animate-in fade-in">
+              {/* Language Search & Add Pack Header */}
+              <div className="p-3 rounded-2xl bg-neutral-900/90 border border-neutral-800 space-y-2.5">
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 focus-within:border-cyan-500">
+                  <i className="fa-solid fa-magnifying-glass text-neutral-400 text-xs" />
+                  <input
+                    type="text"
+                    value={langSearchQuery}
+                    onChange={(e) => setLangSearchQuery(e.target.value)}
+                    placeholder="ابحث عن أي لغة عالمية (العربية، English، Español، اردو، 日本語...)"
+                    className="w-full bg-transparent text-xs text-white placeholder-neutral-500 focus:outline-hidden"
+                  />
+                  {langSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setLangSearchQuery('')}
+                      className="text-neutral-400 hover:text-white text-xs cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
-              ))}
+
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-neutral-400">
+                    التوجيه الحالي للواجهة:{' '}
+                    <strong className="text-cyan-300 font-mono">
+                      {availableLanguages.find((l) => l.id === currentLang)?.dir.toUpperCase() || 'RTL'}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddLangPanel((prev) => !prev)}
+                    className="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/50 text-cyan-300 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <i className={`fa-solid ${showAddLangPanel ? 'fa-chevron-up' : 'fa-plus'}`} />
+                    <span>إضافة لغة جديدة / تحميل حزمة لغة</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Downloadable Packs + Custom Language Creator */}
+              {showAddLangPanel && (
+                <div className="p-3.5 rounded-2xl bg-neutral-900 border border-cyan-500/40 space-y-3 animate-in fade-in">
+                  <div>
+                    <div className="text-xs font-black text-cyan-300 mb-1.5">
+                      حزم لغات إضافية جاهزة للتحميل والتفعيل الفوري:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DOWNLOADABLE_LANGUAGE_PACKS.map((pack) => {
+                        const alreadyInstalled = availableLanguages.some((l) => l.id === pack.id);
+                        return (
+                          <button
+                            key={pack.id}
+                            type="button"
+                            onClick={() => {
+                              if (!alreadyInstalled) {
+                                const custom = readCustomAppLanguages();
+                                saveCustomAppLanguages([...custom, pack]);
+                                setAvailableLanguages(getAllAvailableAppLanguages());
+                              }
+                              setCurrentLang(pack.id);
+                              applyDocumentLanguageDirection(pack.id);
+                              showToast(`تم تحميل وتفعيل حزمة اللغة: ${pack.arabicName} (${pack.dir.toUpperCase()})`);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              alreadyInstalled
+                                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                                : 'bg-neutral-950 hover:bg-neutral-800 border-neutral-700 text-neutral-200'
+                            }`}
+                          >
+                            <i className={`fa-solid ${alreadyInstalled ? 'fa-check' : 'fa-download'} text-[10px]`} />
+                            <span>{pack.nativeName}</span>
+                            <span className="text-[9px] text-neutral-400">({pack.arabicName})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-neutral-800 space-y-2">
+                    <div className="text-xs font-bold text-white">أو أضف لغة مخصصة يدوياً:</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={customLangName}
+                        onChange={(e) => setCustomLangName(e.target.value)}
+                        placeholder="اسم اللغة (مثال: الأمازيغية)"
+                        className="bg-neutral-950 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-hidden"
+                      />
+                      <input
+                        type="text"
+                        value={customLangCode}
+                        onChange={(e) => setCustomLangCode(e.target.value)}
+                        placeholder="الرمز (مثال: zgh)"
+                        dir="ltr"
+                        className="bg-neutral-950 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:border-cyan-500 focus:outline-hidden"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCustomLangDir('rtl')}
+                        className={`flex-1 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                          customLangDir === 'rtl'
+                            ? 'bg-cyan-500 text-black border-cyan-400'
+                            : 'bg-neutral-950 text-neutral-400 border-neutral-800'
+                        }`}
+                      >
+                        من اليمين لليسار (RTL)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCustomLangDir('ltr')}
+                        className={`flex-1 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                          customLangDir === 'ltr'
+                            ? 'bg-cyan-500 text-black border-cyan-400'
+                            : 'bg-neutral-950 text-neutral-400 border-neutral-800'
+                        }`}
+                      >
+                        من اليسار لليمين (LTR)
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nameClean = customLangName.trim();
+                        const codeClean = customLangCode.trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || `custom-${Date.now().toString().slice(-4)}`;
+                        if (!nameClean) {
+                          showToast('يرجى كتابة اسم اللغة أولاً');
+                          return;
+                        }
+                        const entry: AppLanguageEntry = {
+                          id: codeClean,
+                          nativeName: nameClean,
+                          arabicName: nameClean,
+                          dir: customLangDir,
+                          region: 'custom',
+                          code: codeClean.slice(0, 3).toUpperCase(),
+                          isCustom: true,
+                        };
+                        const prev = readCustomAppLanguages().filter((l) => l.id !== entry.id);
+                        saveCustomAppLanguages([...prev, entry]);
+                        setAvailableLanguages(getAllAvailableAppLanguages());
+                        setCurrentLang(entry.id);
+                        applyDocumentLanguageDirection(entry.id);
+                        setCustomLangName('');
+                        setCustomLangCode('');
+                        setShowAddLangPanel(false);
+                        showToast(`تمت إضافة وتفعيل اللغة: ${entry.nativeName}`);
+                      }}
+                      className="w-full min-h-[40px] rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs cursor-pointer"
+                    >
+                      حفظ وتفعيل اللغة المخصصة
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Global Languages List */}
+              <div className="space-y-1.5">
+                {availableLanguages
+                  .filter((lang) => {
+                    const q = langSearchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      lang.nativeName.toLowerCase().includes(q) ||
+                      lang.arabicName.toLowerCase().includes(q) ||
+                      lang.id.toLowerCase().includes(q) ||
+                      lang.code.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((lang) => {
+                    const isSelected = currentLang === lang.id;
+                    return (
+                      <div
+                        key={lang.id}
+                        onClick={() => {
+                          setCurrentLang(lang.id);
+                          applyDocumentLanguageDirection(lang.id);
+                          showToast(
+                            `تم اختيار اللغة: ${lang.nativeName} (${lang.dir.toUpperCase()})`
+                          );
+                        }}
+                        className={`p-3 rounded-2xl border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-cyan-950/50 border-cyan-400 text-white'
+                            : 'bg-neutral-900 hover:bg-neutral-800/80 border-neutral-800 text-neutral-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-neutral-950 border border-neutral-800 text-cyan-300 font-mono text-[10px] font-black flex items-center justify-center shrink-0">
+                            {lang.code}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">
+                              {lang.nativeName}
+                            </div>
+                            <div className="text-[10px] text-neutral-400 truncate">
+                              {lang.arabicName} · اتجاه {lang.dir.toUpperCase()}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[10px] font-mono text-neutral-400">
+                            {lang.dir.toUpperCase()}
+                          </span>
+                          {isSelected && <i className="fa-solid fa-check text-cyan-400" />}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           )}
 
@@ -3279,6 +3753,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <h3 className="text-base font-black text-white">ساري X | SARI X Global Edition</h3>
                 <p className="text-xs text-cyan-400">منصة الفيديوهات القصيرة والتجارة الإلكترونية والسوق المفتوح لكافة المجالات</p>
               </div>
+              <button
+                type="button"
+                onClick={handleVersionTapUnlock}
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 text-xs font-mono font-bold text-neutral-200 cursor-pointer select-none"
+              >
+                <span>رقم الإصدار: v3.0.2026</span>
+                {versionTapCount > 0 && (
+                  <span className="text-[10px] text-amber-400">({versionTapCount}/7)</span>
+                )}
+              </button>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-neutral-950 border border-neutral-800 text-[11px] font-bold text-emerald-300">
                 <i className="fa-brands fa-android text-emerald-400" />
                 <span>أيقونة رسمية جاهزة بجميع مقاسات أندرويد والمتجر 512×512</span>
@@ -3290,7 +3774,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {currentScreen === 'owner_quick_panel' && (
+          {currentScreen === 'owner_quick_panel' && canAccessOwnerPanel && (
             <div className="animate-in fade-in">
               <SariOwnerQuickPanel />
             </div>

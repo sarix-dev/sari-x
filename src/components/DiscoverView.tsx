@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { VideoPost, ProductItem, ProductCategory, GpsStoreVerification } from '../types.ts';
+import { VideoPost, ProductItem, ProductCategory, RealEstateSubCategory, GpsStoreVerification } from '../types.ts';
 import { formatCompactNumber } from '../data/initialVideos.ts';
 import { MARKET_PRODUCTS } from '../data/marketProducts.ts';
 import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
@@ -155,6 +155,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   // Search, Filter & Sort state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory>('all');
+  const [selectedRealEstateSub, setSelectedRealEstateSub] = useState<RealEstateSubCategory>('all');
   const [selectedCondition, setSelectedCondition] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'default' | 'rating' | 'newest' | 'price_asc'>('default');
   const [selectedVideoCategory, setSelectedVideoCategory] = useState<'all' | SariPlatformCategoryId>('all');
@@ -210,6 +211,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const categories = [
     { id: 'all', name: 'الكل', icon: 'fa-solid fa-border-all' },
     { id: 'cars', name: 'السيارات والمركبات', icon: 'fa-solid fa-car-side' },
+    { id: 'realestate', name: 'العقارات', icon: 'fa-solid fa-building' },
     { id: 'electronics', name: 'الإلكترونيات وتقنية', icon: 'fa-solid fa-mobile-screen-button' },
     { id: 'medical', name: 'أجهزة طبية', icon: 'fa-solid fa-kit-medical' },
     { id: 'watches', name: 'ساعات ومجوهرات', icon: 'fa-solid fa-clock' },
@@ -372,6 +374,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     const list = allMarketProducts.filter((item) => {
       const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory;
+      const matchesRealEstateSub =
+        selectedCategory !== 'realestate' ||
+        selectedRealEstateSub === 'all' ||
+        item.subCategory === selectedRealEstateSub;
       const matchesCondition =
         selectedCondition === 'all' || item.condition.includes(selectedCondition);
       const matchesFieldVerified = !onlyFieldVerified || isStoreFieldVerified(item.seller);
@@ -388,7 +394,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         item.seller.name.toLowerCase().includes(q) ||
         item.city.toLowerCase().includes(q) ||
         specsMatch;
-      return matchesCategory && matchesCondition && matchesFieldVerified && matchesSearch;
+      return matchesCategory && matchesRealEstateSub && matchesCondition && matchesFieldVerified && matchesSearch;
     });
 
     if (sortBy === 'rating') {
@@ -401,7 +407,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       return [...list].sort((a, b) => a.price - b.price);
     }
     return list;
-  }, [allMarketProducts, selectedCategory, selectedCondition, onlyFieldVerified, searchQuery, sortBy]);
+  }, [allMarketProducts, selectedCategory, selectedRealEstateSub, selectedCondition, onlyFieldVerified, searchQuery, sortBy]);
 
   // Live Market Pulse metrics derived from active category
   const marketPulse = useMemo(() => {
@@ -670,38 +676,35 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </button>
       </div>
 
-      {/* INDEPENDENT PARTNERS PORTAL BANNER */}
-      <div className="px-3 mb-3">
-        <div className="p-3.5 rounded-2xl bg-linear-to-r from-amber-950/40 via-neutral-900 to-cyan-950/30 border border-amber-500/50 shadow-xl relative overflow-hidden">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[9px] font-black bg-amber-400 text-black px-1.5 py-0.2 rounded-xs">
+      {/* COMPACT OPEN MARKET SUBSCRIPTIONS BANNER */}
+      <div className="px-3 mb-2">
+        <div className="p-2.5 rounded-xl bg-linear-to-r from-amber-950/35 via-neutral-900 to-cyan-950/25 border border-amber-500/40 shadow-md">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[9px] font-black bg-amber-400 text-black px-1.5 py-0.5 rounded-sm shrink-0">
                 متاحة للجميع
               </span>
-              <span className="text-xs font-black text-amber-300">
+              <span className="text-[11px] font-black text-amber-300 truncate">
                 بوابة اشتراكات السوق المفتوحة — ساري X
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <SariXBrandEmblem size={18} glow={true} glowColor="amber" />
-              <span className="w-5 h-5 rounded-md bg-neutral-900 border border-amber-500/40 text-amber-300 flex items-center justify-center text-[10px]">
+            <div className="flex items-center gap-1 shrink-0">
+              <SariXBrandEmblem size={15} glow={true} glowColor="amber" />
+              <span className="w-4 h-4 rounded bg-neutral-900 border border-amber-500/40 text-amber-300 flex items-center justify-center text-[9px]">
                 <i className="fa-solid fa-store" />
-              </span>
-              <span className="w-5 h-5 rounded-md bg-neutral-900 border border-emerald-500/40 text-emerald-300 flex items-center justify-center text-[10px]">
-                <i className="fa-solid fa-shield-halved" />
               </span>
             </div>
           </div>
-          <p className="text-[11px] text-neutral-300 leading-relaxed mb-2.5">
-            منصة عرض وتواصل مستقلة مفتوحة لجميع المجالات والأنشطة والمتاجر والخدمات، مع نافذة العروض والصفحات الموحدة للمشتركين.
+          <p className="text-[10px] text-neutral-300 leading-snug mb-2 truncate">
+            منصة عرض وتواصل مفتوحة لجميع المتاجر والخدمات والعقارات والمركبات.
           </p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               onClick={() => onOpenSponsorsPortal?.('onboarding')}
-              className="py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95 shadow-md"
+              className="py-1 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-[11px] flex items-center gap-1 cursor-pointer transition-all active:scale-95"
             >
-              <span>دخول بوابة الاشتراكات</span>
-              <i className="fa-solid fa-arrow-left text-[9px]" />
+              <span>دخول الاشتراكات</span>
+              <i className="fa-solid fa-arrow-left text-[8px]" />
             </button>
             {onOpenAdvertiseMerchant && (
               <button
@@ -710,18 +713,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   audioService.playClickSound();
                   onOpenAdvertiseMerchant('order');
                 }}
-                className="py-1.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-md"
+                className="py-1 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] flex items-center gap-1 cursor-pointer transition-all active:scale-95"
               >
-                <i className="fa-solid fa-bullhorn text-[10px]" />
+                <i className="fa-solid fa-bullhorn text-[9px]" />
                 <span>أعلن معنا / اشترك كتاجر</span>
               </button>
             )}
             <button
               onClick={() => onOpenSponsorsPortal?.('showcase')}
-              className="py-1.5 px-3 rounded-xl bg-neutral-900 border border-cyan-500/50 text-cyan-300 text-xs font-bold flex items-center gap-1 cursor-pointer hover:bg-neutral-800"
+              className="py-1 px-2 rounded-lg bg-neutral-900 border border-cyan-500/45 text-cyan-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:bg-neutral-800"
             >
-              <i className="fa-solid fa-store text-[10px]" />
-              <span>نافذة العروض والأنشطة</span>
+              <i className="fa-solid fa-store text-[9px]" />
+              <span>العروض</span>
             </button>
             <button
               type="button"
@@ -729,20 +732,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 audioService.playClickSound();
                 setIsAddOfferModalOpen(true);
               }}
-              className="py-1.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="py-1 px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors"
               title="إضافة عرض تاجر وربط GPS الميداني"
             >
-              <i className="fa-solid fa-location-crosshairs text-amber-300 text-[10px]" />
-              <span>نشر عرض (GPS)</span>
+              <i className="fa-solid fa-location-crosshairs text-amber-300 text-[9px]" />
+              <span>نشر عرض</span>
             </button>
             <button
               type="button"
               onClick={() => openVerifiedStoreMap(null)}
-              className="py-1.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-emerald-500/50 text-emerald-300 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="py-1 px-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-emerald-500/45 text-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
               title="عرض المتاجر الموثقة ميدانياً على الخريطة التفاعلية"
             >
-              <i className="fa-solid fa-map-location-dot text-cyan-300 text-[10px]" />
-              <span>خريطة المتاجر</span>
+              <i className="fa-solid fa-map-location-dot text-cyan-300 text-[9px]" />
+              <span>الخريطة</span>
             </button>
           </div>
         </div>
@@ -750,29 +753,71 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
       {/* MARKETPLACE MODE */}
       {activeTabMode === 'market' && (
-        <div className="space-y-3">
-          {/* Category Filter Pills */}
-          <div className="px-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  onClick={() => {
-                    setSelectedCategory(cat.id as ProductCategory);
-                    triggerGridTransition(170);
-                    audioService.playClickSound();
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
-                    selectedCategory === cat.id
-                      ? 'bg-cyan-500 text-black shadow-md font-black'
-                      : 'bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300'
-                  }`}
-                >
-                  <i className={`${cat.icon} text-[10px]`} />
-                  <span>{cat.name}</span>
-                </button>
-              ))}
+        <div className="space-y-2.5">
+          {/* Category Filter Tabs */}
+          <div className="px-3 space-y-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {categories.map((cat) => {
+                const isCompactLifestyle = cat.id === 'lifestyle';
+                const isSelected = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => {
+                      const nextCat = cat.id as ProductCategory;
+                      setSelectedCategory(nextCat);
+                      if (nextCat !== 'realestate') {
+                        setSelectedRealEstateSub('all');
+                      }
+                      triggerGridTransition(170);
+                      audioService.playClickSound();
+                    }}
+                    className={`${
+                      isCompactLifestyle
+                        ? 'px-2 py-1 rounded-lg text-[10px] font-bold'
+                        : 'px-2.5 py-1.5 rounded-xl text-xs font-bold'
+                    } whitespace-nowrap flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+                      isSelected
+                        ? 'bg-cyan-500 text-black shadow-md font-black'
+                        : 'bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300'
+                    }`}
+                  >
+                    <i className={`${cat.icon} text-[10px]`} />
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
             </div>
+
+            {selectedCategory === 'realestate' && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 animate-in fade-in">
+                <span className="text-[10px] font-bold text-amber-300 shrink-0">قسم العقارات:</span>
+                {[
+                  { id: 'all', label: 'الكل', icon: 'fa-solid fa-layer-group' },
+                  { id: 'houses', label: 'بيوت', icon: 'fa-solid fa-house' },
+                  { id: 'land', label: 'أراضي', icon: 'fa-solid fa-map' },
+                  { id: 'apartments', label: 'شقق', icon: 'fa-solid fa-building-user' },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRealEstateSub(sub.id as RealEstateSubCategory);
+                      triggerGridTransition(150);
+                      audioService.playClickSound();
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition-all cursor-pointer shrink-0 border ${
+                      selectedRealEstateSub === sub.id
+                        ? 'bg-amber-400 text-black border-amber-300 font-black'
+                        : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:text-white'
+                    }`}
+                  >
+                    <i className={`${sub.icon} text-[9px]`} />
+                    <span>{sub.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Instant Market Pulse Indicator (Isolated Ticker) */}

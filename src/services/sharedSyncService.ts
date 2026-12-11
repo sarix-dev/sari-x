@@ -1,5 +1,6 @@
 import { CommentItem, VideoPost } from '../types.ts';
 import { apiUrl } from '../config/apiConfig.ts';
+import type { SariEmergencyState } from '../utils/emergencySystem.ts';
 
 export interface SharedPostStats {
   likesDelta: number;
@@ -53,7 +54,8 @@ export type SharedSyncEvent =
   | { type: 'post_liked'; postId: string; likesDelta: number }
   | { type: 'post_commented'; postId: string; comment: CommentItem }
   | { type: 'live_state'; live: SharedLiveRoomState }
-  | { type: 'live_comment'; comment: SharedLiveComment };
+  | { type: 'live_comment'; comment: SharedLiveComment }
+  | { type: 'emergency_state'; emergencyState: SariEmergencyState };
 
 const MAX_SYNC_MEDIA_BYTES = 58 * 1024 * 1024;
 const IMAGE_DATA_OR_EXT_REGEX = /\.(jpg|jpeg|png|webp|gif|bmp|svg|avif|heic|heif)(\?|$)/i;

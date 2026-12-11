@@ -1883,7 +1883,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       exclusive_partner_hub: {
         cat: 'cars',
         label: 'السيارات والمركبات',
-        fallbackImg: '/src/assets/images/toyota_shas_desert_1794329915802.jpg',
+        fallbackImg: '/src/assets/images/modern_neutral_suv_1797015458219.jpg',
       },
       accessories_and_stores: {
         cat: 'parts',
