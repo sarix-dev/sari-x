@@ -1496,7 +1496,7 @@ export default function App() {
         </aside>
 
         {/* Center: The Phone Canvas (Native TikTok/Reels Mobile Container) */}
-        <main className="relative w-full max-w-[430px] h-dvh lg:h-[92dvh] bg-black lg:rounded-[36px] overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.9)] border-0 lg:border-4 lg:border-neutral-800 flex flex-col shrink-0">
+        <main className="relative w-full lg:max-w-[430px] h-dvh lg:h-[92dvh] bg-black lg:rounded-[36px] overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.9)] border-0 lg:border-4 lg:border-neutral-800 flex flex-col shrink-0">
           {/* Phone Dynamic Island / Notch on Desktop Bezel */}
           <div className="hidden lg:flex absolute top-2.5 left-1/2 -translate-x-1/2 w-28 h-4 bg-black rounded-full z-40 items-center justify-center">
             <div className="w-2.5 h-2.5 rounded-full bg-neutral-900 border border-neutral-800 ml-4" />

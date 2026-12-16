@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { SariRestrictedGateManager } from './SariRestrictedGateManager.tsx';
-import { SariCompliantAutoGates } from './SariCompliantAutoGates.tsx';
-import { SariSafePartnershipAndGates } from './SariSafePartnershipAndGates.tsx';
-import { SariZeroBanEngine } from './SariZeroBanEngine.tsx';
+import React, { useEffect, useState } from "react";
+import { SariRestrictedGateManager } from "./SariRestrictedGateManager.tsx";
+import { SariCompliantAutoGates } from "./SariCompliantAutoGates.tsx";
+import { SariSafePartnershipAndGates } from "./SariSafePartnershipAndGates.tsx";
+import { SariZeroBanEngine } from "./SariZeroBanEngine.tsx";
 import {
   CENTRAL_EMERGENCY_CONFIG,
   DEFAULT_EMERGENCY_REASON,
@@ -12,22 +12,23 @@ import {
   activateEmergencyLock,
   deactivateEmergencyLock,
   fetchCentralEmergencyState,
+  getOwnerPinLockoutRemainingSec,
   normalizeOwnerPin,
   pushCentralEmergencyState,
   readEmergencyState,
   recordSecurityFailure,
   resetSecurityFailures,
   syncUpdatedOwnerPinToServer,
-  verifyOwnerPinWithServer,
+  verifyOwnerPinDetailed,
   writeStoredOwnerPin,
-} from '../utils/emergencySystem.ts';
+} from "../utils/emergencySystem.ts";
 import {
   DEFAULT_WALLET_PRICING_CONFIG,
   OwnerWalletPricingConfig,
   WALLET_CURRENCY_OPTIONS,
   readWalletPricingConfig,
   saveWalletPricingConfig,
-} from '../utils/walletConfig.ts';
+} from "../utils/walletConfig.ts";
 
 export interface OwnerQuickConfig {
   ownerPin: string;
@@ -46,8 +47,8 @@ export interface OwnerAuditLog {
   time: string;
 }
 
-export const OWNER_STORAGE_KEY = 'sari_x_owner_quick_panel_v1';
-export const OWNER_CONFIG_EVENT = 'sari_x_owner_config_updated';
+export const OWNER_STORAGE_KEY = "sari_x_owner_quick_panel_v1";
+export const OWNER_CONFIG_EVENT = "sari_x_owner_config_updated";
 
 export const DEFAULT_OWNER_CONFIG: OwnerQuickConfig = {
   ownerPin: DEFAULT_OWNER_PIN,
@@ -55,7 +56,7 @@ export const DEFAULT_OWNER_CONFIG: OwnerQuickConfig = {
   walletCapUsd: 500,
   commissionPercent: 5,
   emergencyFreeze: false,
-  announcementBanner: 'مرحباً بكم في منصة ساري X — الفخامة والتقنية والبث المباشر',
+  announcementBanner: "مرحباً بكم في منصة ساري X — الفخامة والتقنية والبث المباشر",
   enableLiveCategories: true,
   enableInternalWallet: true,
 };
@@ -66,7 +67,7 @@ export const readOwnerQuickConfig = (): OwnerQuickConfig => {
     if (saved) {
       const parsed = JSON.parse(saved);
       const rawPin = parsed?.config?.ownerPin;
-      const cleanPin = typeof rawPin === 'string' ? normalizeOwnerPin(rawPin) : '';
+      const cleanPin = typeof rawPin === "string" ? normalizeOwnerPin(rawPin) : "";
       return {
         ...DEFAULT_OWNER_CONFIG,
         ...(parsed.config || {}),
@@ -80,7 +81,13 @@ export const readOwnerQuickConfig = (): OwnerQuickConfig => {
   return DEFAULT_OWNER_CONFIG;
 };
 
-export const SariOwnerQuickPanel: React.FC = () => {
+interface SariOwnerQuickPanelProps {
+  onRequestCloseGate?: () => void;
+}
+
+export const SariOwnerQuickPanel: React.FC<SariOwnerQuickPanelProps> = ({
+  onRequestCloseGate,
+}) => {
   const [config, setConfig] = useState<OwnerQuickConfig>(() => readOwnerQuickConfig());
   const [emergencyState, setEmergencyState] = useState<SariEmergencyState>(() =>
     readEmergencyState()
@@ -96,11 +103,12 @@ export const SariOwnerQuickPanel: React.FC = () => {
     return [];
   });
 
-  const [pinInput, setPinInput] = useState<string>('');
+  const [pinInput, setPinInput] = useState<string>("");
   const [showPinInput, setShowPinInput] = useState<boolean>(false);
   const [isVerifyingPin, setIsVerifyingPin] = useState<boolean>(false);
+  const [lockoutSec, setLockoutSec] = useState<number>(() => getOwnerPinLockoutRemainingSec());
 
-  const [newPinInput, setNewPinInput] = useState<string>('');
+  const [newPinInput, setNewPinInput] = useState<string>("");
   const [showNewPinInput, setShowNewPinInput] = useState<boolean>(false);
 
   const [lockReasonInput, setLockReasonInput] = useState<string>(
@@ -110,8 +118,8 @@ export const SariOwnerQuickPanel: React.FC = () => {
   const [isUpdatingEmergency, setIsUpdatingEmergency] = useState<boolean>(false);
 
   const [ownerGateView, setOwnerGateView] = useState<
-    'zero_ban' | 'safe_partners' | 'compliant_five' | 'quick_two'
-  >('zero_ban');
+    "zero_ban" | "safe_partners" | "compliant_five" | "quick_two"
+  >("zero_ban");
   const [walletPricing, setWalletPricing] = useState<OwnerWalletPricingConfig>(() =>
     readWalletPricingConfig()
   );
@@ -144,57 +152,76 @@ export const SariOwnerQuickPanel: React.FC = () => {
       setEmergencyState(latest);
     };
     window.addEventListener(EMERGENCY_STATE_EVENT, onEmergencyUpdate);
-    window.addEventListener('storage', onEmergencyUpdate);
+    window.addEventListener("storage", onEmergencyUpdate);
     return () => {
       window.removeEventListener(EMERGENCY_STATE_EVENT, onEmergencyUpdate);
-      window.removeEventListener('storage', onEmergencyUpdate);
+      window.removeEventListener("storage", onEmergencyUpdate);
     };
   }, []);
 
+  useEffect(() => {
+    if (lockoutSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockoutSec(getOwnerPinLockoutRemainingSec());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockoutSec]);
+
   const addAuditLog = (action: string) => {
     const entry: OwnerAuditLog = {
-      id: `OWN-${Date.now().toString().slice(-5)}`,
+      id: "OWN-" + Date.now().toString().slice(-5),
       action,
-      time: new Date().toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' }),
+      time: new Date().toLocaleTimeString("ar-YE", { hour: "2-digit", minute: "2-digit" }),
     };
     setLogs((prev) => [entry, ...prev.slice(0, 19)]);
   };
 
   const handleUnlock = async () => {
     setMessage(null);
+    const remaining = getOwnerPinLockoutRemainingSec();
+    if (remaining > 0) {
+      setLockoutSec(remaining);
+      setMessage({
+        text: "تم إيقاف التحقق مؤقتاً لمدة " + remaining + " ثانية بسبب تكرار المحاولات الخاطئة.",
+        error: true,
+      });
+      return;
+    }
+
     const entered = normalizeOwnerPin(pinInput);
-    const activePin = normalizeOwnerPin(config.ownerPin || DEFAULT_OWNER_PIN) || DEFAULT_OWNER_PIN;
     if (!entered) {
-      setMessage({ text: 'يرجى إدخال رمز المالك أولاً.', error: true });
+      setMessage({ text: "يرجى إدخال رمز المالك أولاً.", error: true });
       return;
     }
 
     setIsVerifyingPin(true);
     try {
-      let matched = entered === activePin;
-      if (!matched) {
-        matched = await verifyOwnerPinWithServer(entered);
-      }
-
-      if (matched) {
-        const syncedState = resetSecurityFailures('تم التحقق من رمز المالك وفتح لوحة النظام');
+      const result = await verifyOwnerPinDetailed(entered);
+      if (result.valid) {
+        const syncedState = resetSecurityFailures("تم التحقق من رمز المالك وفتح لوحة النظام");
         setEmergencyState(syncedState);
+        setLockoutSec(0);
         setConfig((prev) => ({
           ...prev,
-          ownerPin: activePin,
           isUnlocked: true,
         }));
-        setPinInput('');
-        addAuditLog('تم فتح لوحة تحكم المالك بنجاح');
-        setMessage({ text: 'تم التحقق وفتح لوحة تحكم المالك.' });
+        setPinInput("");
+        addAuditLog("تم فتح لوحة تحكم المالك بنجاح");
+        setMessage({ text: "تم التحقق وفتح لوحة تحكم المالك." });
       } else {
-        const result = recordSecurityFailure('لوحة المالك السرية', 'إدخال رمز مالك خاطئ');
-        setEmergencyState(result.state);
-        addAuditLog('محاولة دخول غير مصرح بها إلى لوحة المالك');
+        setPinInput("");
+        const secResult = recordSecurityFailure("لوحة المالك السرية", "إدخال رمز مالك خاطئ");
+        setEmergencyState(secResult.state);
+        addAuditLog("محاولة دخول غير مصرح بها إلى لوحة المالك");
+        if (result.retryAfterSec > 0) {
+          setLockoutSec(result.retryAfterSec);
+        }
         setMessage({
-          text: result.autoLocked
-            ? 'تم تفعيل الإيقاف الوقائي التلقائي بسبب تكرار الرمز الخاطئ.'
-            : `رمز المالك غير صحيح. المحاولات المسجلة: ${result.state.failedAttemptsCount}/${result.state.failedThreshold}`,
+          text: secResult.autoLocked
+            ? "تم تفعيل الإيقاف الوقائي التلقائي بسبب تكرار الرمز الخاطئ."
+            : result.retryAfterSec > 0
+            ? "تم قفل التحقق مؤقتاً لمدة " + result.retryAfterSec + " ثانية بعد عدة محاولات خاطئة."
+            : "رمز المالك غير صحيح.",
           error: true,
         });
       }
@@ -205,45 +232,47 @@ export const SariOwnerQuickPanel: React.FC = () => {
 
   const handleLockPanel = () => {
     setConfig((prev) => ({ ...prev, isUnlocked: false }));
+    setPinInput("");
+    setNewPinInput("");
     setConfirmEmergencyStep(false);
-    addAuditLog('تم قفل لوحة تحكم المالك');
-    setMessage({ text: 'تم قفل لوحة المالك.' });
+    addAuditLog("تم قفل لوحة تحكم المالك وإغلاق الجلسة");
+    onRequestCloseGate?.();
   };
 
   const handleUpdatePin = async () => {
     setMessage(null);
     const cleanPin = normalizeOwnerPin(newPinInput);
     if (cleanPin.length < 4) {
-      setMessage({ text: 'اختر رمزاً سرياً للمالك من 4 أرقام أو أكثر.', error: true });
+      setMessage({ text: "اختر رمزاً سرياً للمالك من 4 أرقام أو أكثر.", error: true });
       return;
     }
     const previousPin = normalizeOwnerPin(config.ownerPin || DEFAULT_OWNER_PIN) || DEFAULT_OWNER_PIN;
     writeStoredOwnerPin(cleanPin);
     setConfig((prev) => ({ ...prev, ownerPin: cleanPin }));
-    setNewPinInput('');
+    setNewPinInput("");
     await syncUpdatedOwnerPinToServer(previousPin, cleanPin);
-    addAuditLog('تم تحديث رمز المالك بنجاح');
-    setMessage({ text: 'تم حفظ رمز المالك الجديد بأمان وتحديثه في النظام المركزي.' });
+    addAuditLog("تم تحديث رمز المالك بنجاح");
+    setMessage({ text: "تم حفظ رمز المالك الجديد بأمان وتحديثه في النظام المركزي." });
   };
 
   const handleResetDefaultPin = async () => {
     const previousPin = normalizeOwnerPin(config.ownerPin || DEFAULT_OWNER_PIN) || DEFAULT_OWNER_PIN;
     writeStoredOwnerPin(DEFAULT_OWNER_PIN);
     setConfig((prev) => ({ ...prev, ownerPin: DEFAULT_OWNER_PIN }));
-    setNewPinInput('');
+    setNewPinInput("");
     await syncUpdatedOwnerPinToServer(previousPin, DEFAULT_OWNER_PIN);
-    addAuditLog('استعادة رمز المالك الافتراضي (2026)');
-    setMessage({ text: 'تمت استعادة رمز المالك الافتراضي (2026).' });
+    addAuditLog("استعادة رمز المالك الأساسي");
+    setMessage({ text: "تمت استعادة رمز المالك الأساسي بنجاح." });
   };
 
   const handleConfirmActivateEmergency = async () => {
     setIsUpdatingEmergency(true);
     try {
-      const next = await activateEmergencyLock(lockReasonInput, 'owner_manual');
+      const next = await activateEmergencyLock(lockReasonInput, "owner_manual");
       setEmergencyState(next);
       setConfirmEmergencyStep(false);
-      addAuditLog('تفعيل وضع الطوارئ وإيقاف التطبيق العام');
-      setMessage({ text: 'تم تفعيل وضع الطوارئ وإيقاف التطبيق لجميع المستخدمين فوراً.' });
+      addAuditLog("تفعيل وضع الطوارئ وإيقاف التطبيق العام");
+      setMessage({ text: "تم تفعيل وضع الطوارئ وإيقاف التطبيق لجميع المستخدمين فوراً." });
     } finally {
       setIsUpdatingEmergency(false);
     }
@@ -255,8 +284,8 @@ export const SariOwnerQuickPanel: React.FC = () => {
       const next = await deactivateEmergencyLock();
       setEmergencyState(next);
       setConfirmEmergencyStep(false);
-      addAuditLog('إلغاء وضع الطوارئ وإعادة تشغيل التطبيق');
-      setMessage({ text: 'تم إلغاء وضع الطوارئ وإعادة تشغيل التطبيق بنجاح.' });
+      addAuditLog("إلغاء وضع الطوارئ وإعادة تشغيل التطبيق");
+      setMessage({ text: "تم إلغاء وضع الطوارئ وإعادة تشغيل التطبيق بنجاح." });
     } finally {
       setIsUpdatingEmergency(false);
     }
@@ -270,15 +299,15 @@ export const SariOwnerQuickPanel: React.FC = () => {
     };
     const saved = await pushCentralEmergencyState(nextState);
     setEmergencyState(saved);
-    addAuditLog(enabled ? 'تفعيل درع الحماية الذكي التلقائي' : 'إيقاف درع الحماية الذكي التلقائي');
+    addAuditLog(enabled ? "تفعيل درع الحماية الذكي التلقائي" : "إيقاف درع الحماية الذكي التلقائي");
   };
 
   const handleResetSecurityAlerts = async () => {
-    const cleaned = resetSecurityFailures('تصفير عداد التنبيهات من لوحة المالك');
+    const cleaned = resetSecurityFailures("تصفير عداد التنبيهات من لوحة المالك");
     const saved = await pushCentralEmergencyState(cleaned);
     setEmergencyState(saved);
-    addAuditLog('تصفير عداد محاولات الاختراق');
-    setMessage({ text: 'تم تصفير سجل التنبيهات الأمنية بنجاح.' });
+    addAuditLog("تصفير عداد محاولات الاختراق");
+    setMessage({ text: "تم تصفير سجل التنبيهات الأمنية بنجاح." });
   };
 
   if (!config.isUnlocked) {
@@ -294,56 +323,59 @@ export const SariOwnerQuickPanel: React.FC = () => {
 
         <div className="space-y-2.5">
           <label className="block text-[11px] text-zinc-300 font-bold">
-            رمز المالك السري (الافتراضي: 2026)
+            رمز المالك السري
           </label>
           <div className="flex items-center gap-2">
             <input
-              type="text"
+              type={showPinInput ? "text" : "password"}
               inputMode="numeric"
               name="sari_owner_gate_code"
-              autoComplete="off"
+              autoComplete="new-password"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
               data-lpignore="true"
               data-1p-ignore="true"
               data-form-type="other"
+              disabled={lockoutSec > 0}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === "Enter") {
                   e.preventDefault();
                   handleUnlock();
                 }
               }}
-              placeholder="أدخل رمز المالك (2026)..."
-              className={`flex-1 min-h-[44px] bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-white text-center font-mono tracking-widest focus:border-amber-400 focus:outline-hidden ${
-                showPinInput ? '' : 'sari-pin-masked'
-              }`}
+              placeholder="أدخل رمز المالك السري..."
+              className="flex-1 min-h-[44px] bg-zinc-900 border border-zinc-700 disabled:opacity-50 rounded-xl px-3 py-2 text-sm text-white text-center font-mono tracking-widest focus:border-amber-400 focus:outline-hidden"
             />
             <button
               type="button"
               onClick={() => setShowPinInput((prev) => !prev)}
-              aria-label={showPinInput ? 'إخفاء الرمز' : 'إظهار الرمز'}
+              aria-label={showPinInput ? "إخفاء الرمز" : "إظهار الرمز"}
               className="min-h-[44px] px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              <i className={`fa-solid ${showPinInput ? 'fa-eye-slash' : 'fa-eye'}`} />
-              <span>{showPinInput ? 'إخفاء' : 'إظهار'}</span>
+              <i className={"fa-solid " + (showPinInput ? "fa-eye-slash" : "fa-eye")} />
+              <span>{showPinInput ? "إخفاء" : "إظهار"}</span>
             </button>
           </div>
 
           <button
             type="button"
-            disabled={isVerifyingPin}
+            disabled={isVerifyingPin || lockoutSec > 0}
             onClick={handleUnlock}
             className="w-full min-h-[44px] bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-black py-2.5 rounded-xl text-xs transition cursor-pointer"
           >
-            {isVerifyingPin ? 'جارِ التحقق...' : 'تحقق وفتح لوحة المالك'}
+            {lockoutSec > 0
+              ? "مقفل مؤقتاً (" + lockoutSec + " ثانية)"
+              : isVerifyingPin
+              ? "جارِ التحقق..."
+              : "تحقق وفتح لوحة المالك"}
           </button>
         </div>
 
         {message && (
-          <p className={`text-xs font-bold ${message.error ? 'text-rose-400' : 'text-emerald-400'}`}>
+          <p className={"text-xs font-bold " + (message.error ? "text-rose-400" : "text-emerald-400")}>
             {message.text}
           </p>
         )}
@@ -369,32 +401,35 @@ export const SariOwnerQuickPanel: React.FC = () => {
 
       {/* نظام الطوارئ الذكي وإيقاف التطبيق العام */}
       <div
-        className={`p-3.5 rounded-xl border space-y-3 ${
-          emergencyState.isEmergencyLocked
-            ? 'bg-rose-950/35 border-rose-500/60'
-            : 'bg-zinc-900/80 border-zinc-800'
-        }`}
+        className={
+          "p-3.5 rounded-xl border space-y-3 " +
+          (emergencyState.isEmergencyLocked
+            ? "bg-rose-950/35 border-rose-500/60"
+            : "bg-zinc-900/80 border-zinc-800")
+        }
       >
         <div className="flex items-start justify-between gap-2">
           <div>
             <h4 className="text-xs font-black text-white flex items-center gap-1.5">
               <i
-                className={`fa-solid fa-power-off ${
-                  emergencyState.isEmergencyLocked ? 'text-rose-400' : 'text-amber-400'
-                }`}
+                className={
+                  "fa-solid fa-power-off " +
+                  (emergencyState.isEmergencyLocked ? "text-rose-400" : "text-amber-400")
+                }
               />
               <span>نظام الطوارئ الذكي وإيقاف التطبيق العام</span>
             </h4>
             <p className="text-[11px] text-zinc-400 mt-0.5">
-              الحالة الحالية:{' '}
+              الحالة الحالية:{" "}
               <span
-                className={`font-bold ${
-                  emergencyState.isEmergencyLocked ? 'text-rose-300' : 'text-emerald-400'
-                }`}
+                className={
+                  "font-bold " +
+                  (emergencyState.isEmergencyLocked ? "text-rose-300" : "text-emerald-400")
+                }
               >
                 {emergencyState.isEmergencyLocked
-                  ? 'وضع الطوارئ مُفعّل (التطبيق متوقف للجميع)'
-                  : 'الوضع الطبيعي (التطبيق يعمل للجميع)'}
+                  ? "وضع الطوارئ مُفعّل (التطبيق متوقف للجميع)"
+                  : "الوضع الطبيعي (التطبيق يعمل للجميع)"}
               </span>
             </p>
           </div>
@@ -436,7 +471,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
                   onClick={handleConfirmActivateEmergency}
                   className="flex-1 min-h-[42px] bg-rose-500 hover:bg-rose-400 text-white font-black text-xs rounded-lg cursor-pointer"
                 >
-                  {isUpdatingEmergency ? 'جارِ الإيقاف...' : 'تأكيد الإيقاف الآن'}
+                  {isUpdatingEmergency ? "جارِ الإيقاف..." : "تأكيد الإيقاف الآن"}
                 </button>
                 <button
                   type="button"
@@ -458,8 +493,8 @@ export const SariOwnerQuickPanel: React.FC = () => {
             <i className="fa-solid fa-circle-check" />
             <span>
               {isUpdatingEmergency
-                ? 'جارِ الاستعادة...'
-                : 'إلغاء وضع الطوارئ وإعادة تشغيل التطبيق'}
+                ? "جارِ الاستعادة..."
+                : "إلغاء وضع الطوارئ وإعادة تشغيل التطبيق"}
             </span>
           </button>
         )}
@@ -505,19 +540,19 @@ export const SariOwnerQuickPanel: React.FC = () => {
                 >
                   <span
                     className={
-                      item.severity === 'critical'
-                        ? 'text-rose-300 font-bold'
-                        : item.severity === 'resolved'
-                        ? 'text-emerald-300 font-bold'
-                        : 'text-amber-300'
+                      item.severity === "critical"
+                        ? "text-rose-300 font-bold"
+                        : item.severity === "resolved"
+                        ? "text-emerald-300 font-bold"
+                        : "text-amber-300"
                     }
                   >
                     {item.detail}
                   </span>
                   <span className="text-zinc-500 shrink-0 font-mono">
-                    {new Date(item.timestamp).toLocaleTimeString('ar-YE', {
-                      hour: '2-digit',
-                      minute: '2-digit',
+                    {new Date(item.timestamp).toLocaleTimeString("ar-YE", {
+                      hour: "2-digit",
+                      minute: "2-digit",
                     })}
                   </span>
                 </div>
@@ -538,10 +573,10 @@ export const SariOwnerQuickPanel: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <input
-            type="text"
+            type={showNewPinInput ? "text" : "password"}
             inputMode="numeric"
             name="sari_owner_new_pin"
-            autoComplete="off"
+            autoComplete="new-password"
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -551,17 +586,15 @@ export const SariOwnerQuickPanel: React.FC = () => {
             value={newPinInput}
             onChange={(e) => setNewPinInput(e.target.value)}
             placeholder="أدخل رمز المالك الجديد (4 خانات+)..."
-            className={`flex-1 min-h-[42px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white text-center font-mono tracking-widest focus:border-amber-400 focus:outline-hidden ${
-              showNewPinInput ? '' : 'sari-pin-masked'
-            }`}
+            className="flex-1 min-h-[42px] bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white text-center font-mono tracking-widest focus:border-amber-400 focus:outline-hidden"
           />
           <button
             type="button"
             onClick={() => setShowNewPinInput((prev) => !prev)}
             className="min-h-[42px] px-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs cursor-pointer shrink-0"
-            aria-label={showNewPinInput ? 'إخفاء الرمز الجديد' : 'إظهار الرمز الجديد'}
+            aria-label={showNewPinInput ? "إخفاء الرمز الجديد" : "إظهار الرمز الجديد"}
           >
-            <i className={`fa-solid ${showNewPinInput ? 'fa-eye-slash' : 'fa-eye'}`} />
+            <i className={"fa-solid " + (showNewPinInput ? "fa-eye-slash" : "fa-eye")} />
           </button>
         </div>
 
@@ -578,7 +611,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onClick={handleResetDefaultPin}
             className="min-h-[40px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold px-3 rounded-lg text-[11px] cursor-pointer"
           >
-            استعادة 2026
+            استعادة الأساسي
           </button>
         </div>
       </div>
@@ -593,7 +626,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onChange={(e) => {
               const val = e.target.checked;
               setConfig((prev) => ({ ...prev, enableInternalWallet: val }));
-              addAuditLog(`${val ? 'تفعيل' : 'تعطيل'} المحفظة الداخلية`);
+              addAuditLog((val ? "تفعيل" : "تعطيل") + " المحفظة الداخلية");
             }}
           />
         </label>
@@ -606,7 +639,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onChange={(e) => {
               const val = e.target.checked;
               setConfig((prev) => ({ ...prev, enableLiveCategories: val }));
-              addAuditLog(`${val ? 'تفعيل' : 'تعطيل'} تصنيفات البث المباشر`);
+              addAuditLog((val ? "تفعيل" : "تعطيل") + " تصنيفات البث المباشر");
             }}
           />
         </label>
@@ -619,7 +652,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onChange={(e) => {
               const val = e.target.checked;
               setConfig((prev) => ({ ...prev, emergencyFreeze: val }));
-              addAuditLog(val ? 'تفعيل تجميد العمليات الحساسة' : 'إلغاء تجميد العمليات الحساسة');
+              addAuditLog(val ? "تفعيل تجميد العمليات الحساسة" : "إلغاء تجميد العمليات الحساسة");
             }}
           />
         </label>
@@ -638,7 +671,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
                 const cap = Math.max(1, Number(e.target.value) || 500);
                 setConfig((prev) => ({ ...prev, walletCapUsd: cap }));
               }}
-              onBlur={() => addAuditLog(`تحديث سقف المحفظة إلى ${config.walletCapUsd}$`)}
+              onBlur={() => addAuditLog("تحديث سقف المحفظة إلى " + config.walletCapUsd + "$")}
               className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
             />
           </div>
@@ -655,7 +688,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
                 const fee = Math.min(50, Math.max(0, Number(e.target.value) || 0));
                 setConfig((prev) => ({ ...prev, commissionPercent: fee }));
               }}
-              onBlur={() => addAuditLog(`تحديث عمولة التحويل إلى ${config.commissionPercent}%`)}
+              onBlur={() => addAuditLog("تحديث عمولة التحويل إلى " + config.commissionPercent + "%")}
               className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
             />
           </div>
@@ -669,7 +702,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onChange={(e) =>
               setConfig((prev) => ({ ...prev, announcementBanner: e.target.value }))
             }
-            onBlur={() => addAuditLog('تحديث رسالة/بنر المنصة السريع')}
+            onBlur={() => addAuditLog("تحديث رسالة/بنر المنصة السريع")}
             className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
           />
         </div>
@@ -694,14 +727,15 @@ export const SariOwnerQuickPanel: React.FC = () => {
                   currencyLabel: curr.label,
                 });
                 setWalletPricing(updated);
-                addAuditLog(`تغيير عملة المحفظة إلى ${curr.code}`);
-                setMessage({ text: `تم اعتماد العملة: ${curr.label}` });
+                addAuditLog("تغيير عملة المحفظة إلى " + curr.code);
+                setMessage({ text: "تم اعتماد العملة: " + curr.label });
               }}
-              className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border text-right cursor-pointer ${
-                walletPricing.currencyCode === curr.code
-                  ? 'bg-amber-400 text-black border-amber-300'
-                  : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:text-white'
-              }`}
+              className={
+                "py-1.5 px-2 rounded-lg text-[10px] font-bold border text-right cursor-pointer " +
+                (walletPricing.currencyCode === curr.code
+                  ? "bg-amber-400 text-black border-amber-300"
+                  : "bg-zinc-950 text-zinc-300 border-zinc-800 hover:text-white")
+              }
             >
               {curr.label}
             </button>
@@ -762,8 +796,8 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onClick={() => {
               const saved = saveWalletPricingConfig(walletPricing);
               setWalletPricing(saved);
-              addAuditLog('تحديث أسعار باقات العملات');
-              setMessage({ text: 'تم حفظ أسعار باقات المحفظة وعملة العرض.' });
+              addAuditLog("تحديث أسعار باقات العملات");
+              setMessage({ text: "تم حفظ أسعار باقات المحفظة وعملة العرض." });
             }}
             className="flex-1 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-black text-[11px] cursor-pointer"
           >
@@ -774,8 +808,8 @@ export const SariOwnerQuickPanel: React.FC = () => {
             onClick={() => {
               const reset = saveWalletPricingConfig(DEFAULT_WALLET_PRICING_CONFIG);
               setWalletPricing(reset);
-              addAuditLog('استعادة أسعار باقات المحفظة الافتراضية');
-              setMessage({ text: 'تمت استعادة أسعار المحفظة الافتراضية.' });
+              addAuditLog("استعادة أسعار باقات المحفظة الافتراضية");
+              setMessage({ text: "تمت استعادة أسعار المحفظة الافتراضية." });
             }}
             className="py-1.5 px-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-[10px] cursor-pointer"
           >
@@ -785,7 +819,7 @@ export const SariOwnerQuickPanel: React.FC = () => {
       </div>
 
       {message && (
-        <p className={`text-xs font-bold ${message.error ? 'text-rose-400' : 'text-emerald-400'}`}>
+        <p className={"text-xs font-bold " + (message.error ? "text-rose-400" : "text-emerald-400")}>
           {message.text}
         </p>
       )}
@@ -813,55 +847,59 @@ export const SariOwnerQuickPanel: React.FC = () => {
         <div className="grid grid-cols-2 gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 text-[10px]">
           <button
             type="button"
-            onClick={() => setOwnerGateView('zero_ban')}
-            className={`py-1.5 px-1.5 rounded-lg font-bold cursor-pointer ${
-              ownerGateView === 'zero_ban'
-                ? 'bg-emerald-500 text-black'
-                : 'text-zinc-300 hover:text-white'
-            }`}
+            onClick={() => setOwnerGateView("zero_ban")}
+            className={
+              "py-1.5 px-1.5 rounded-lg font-bold cursor-pointer " +
+              (ownerGateView === "zero_ban"
+                ? "bg-emerald-500 text-black"
+                : "text-zinc-300 hover:text-white")
+            }
           >
             درع الحماية والرقابة
           </button>
           <button
             type="button"
-            onClick={() => setOwnerGateView('safe_partners')}
-            className={`py-1.5 px-1.5 rounded-lg font-bold cursor-pointer ${
-              ownerGateView === 'safe_partners'
-                ? 'bg-amber-500 text-black'
-                : 'text-zinc-300 hover:text-white'
-            }`}
+            onClick={() => setOwnerGateView("safe_partners")}
+            className={
+              "py-1.5 px-1.5 rounded-lg font-bold cursor-pointer " +
+              (ownerGateView === "safe_partners"
+                ? "bg-amber-500 text-black"
+                : "text-zinc-300 hover:text-white")
+            }
           >
             اشتراكات السوق والقطاعات
           </button>
           <button
             type="button"
-            onClick={() => setOwnerGateView('compliant_five')}
-            className={`py-1.5 px-1.5 rounded-lg font-bold cursor-pointer ${
-              ownerGateView === 'compliant_five'
-                ? 'bg-amber-500 text-black'
-                : 'text-zinc-300 hover:text-white'
-            }`}
+            onClick={() => setOwnerGateView("compliant_five")}
+            className={
+              "py-1.5 px-1.5 rounded-lg font-bold cursor-pointer " +
+              (ownerGateView === "compliant_five"
+                ? "bg-amber-500 text-black"
+                : "text-zinc-300 hover:text-white")
+            }
           >
             بوابات القطاعات الموثّقة
           </button>
           <button
             type="button"
-            onClick={() => setOwnerGateView('quick_two')}
-            className={`py-1.5 px-1.5 rounded-lg font-bold cursor-pointer ${
-              ownerGateView === 'quick_two'
-                ? 'bg-amber-500 text-black'
-                : 'text-zinc-300 hover:text-white'
-            }`}
+            onClick={() => setOwnerGateView("quick_two")}
+            className={
+              "py-1.5 px-1.5 rounded-lg font-bold cursor-pointer " +
+              (ownerGateView === "quick_two"
+                ? "bg-amber-500 text-black"
+                : "text-zinc-300 hover:text-white")
+            }
           >
             بوابات النشر السريعة
           </button>
         </div>
 
-        {ownerGateView === 'zero_ban' ? (
+        {ownerGateView === "zero_ban" ? (
           <SariZeroBanEngine initialMode="owner_control" />
-        ) : ownerGateView === 'safe_partners' ? (
+        ) : ownerGateView === "safe_partners" ? (
           <SariSafePartnershipAndGates initialTab="apply" showOwnerReview={true} />
-        ) : ownerGateView === 'compliant_five' ? (
+        ) : ownerGateView === "compliant_five" ? (
           <SariCompliantAutoGates showOwnerControls={true} />
         ) : (
           <SariRestrictedGateManager showOwnerControls={true} />

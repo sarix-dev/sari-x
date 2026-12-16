@@ -1,70 +1,69 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from "react";
 import {
   OWNER_CONFIG_EVENT,
   OwnerQuickConfig,
   readOwnerQuickConfig,
-} from './SariOwnerQuickPanel.tsx';
+} from "./SariOwnerQuickPanel.tsx";
 
-export type WalletCurrency = 'USD' | 'SAR' | 'YER' | 'EUR';
-export type WalletMode = 'transfer' | 'deposit' | 'settings';
-export type GatewayEnvironment = 'sandbox' | 'live';
+export type WalletCurrency = "USD" | "SAR" | "YER" | "EUR";
+export type WalletMode = "transfer" | "deposit" | "settings";
+export type GatewayEnvironment = "sandbox" | "live";
 
 export interface CurrencyRateConfig {
   code: WalletCurrency;
   label: string;
   symbol: string;
-  ratePerUsd: number; // كم وحدة من العملة تساوي 1 دولار
+  ratePerUsd: number;
 }
 
 export interface BankBridgeSettings {
   environment: GatewayEnvironment;
   providerName: string;
-  ownerSettlementAccount: string; // حساب/معرف المالك لاستقبال عمولة 5%
-  apiEndpoint: string; // مسار الخادم/البوابة للربط الفعلي لاحقاً
-  autoSettleCommission: boolean; // تفعيل التحويل/الترحيل التلقائي للعمولة
-  isWalletFrozen: boolean; // قفل طوارئ للمحفظة عند الحاجة
+  ownerSettlementAccount: string;
+  apiEndpoint: string;
+  autoSettleCommission: boolean;
+  isWalletFrozen: boolean;
 }
 
 export interface WalletTransactionRecord {
   id: string;
-  type: 'transfer' | 'deposit' | 'commission_settlement';
+  type: "transfer" | "deposit" | "commission_settlement";
   targetOrSource: string;
   currency: WalletCurrency;
   grossAmount: number;
-  feeAmount: number; // 5% عند التحويل فقط
+  feeAmount: number;
   netAmount: number;
   usdEquivalent: number;
   rateUsed: number;
   timestamp: string;
-  bridgeStatus: 'محلي (تجريبي)' | 'جاهز للربط البنكي' | 'مرحّل لحساب المالك';
+  bridgeStatus: "محلي (تجريبي)" | "جاهز للربط البنكي" | "مرحّل لحساب المالك";
 }
 
-export const OWNER_FEE_RATE = 0.05; // 5% عمولة المالك عند التحويل فقط
+export const OWNER_FEE_RATE = 0.05;
 export const MAX_WALLET_CAP_USD = 500;
 export const MAX_WALLET_LIMIT_USD = MAX_WALLET_CAP_USD;
 
 export const DEFAULT_CURRENCY_RATES: Record<WalletCurrency, CurrencyRateConfig> = {
-  USD: { code: 'USD', label: 'دولار أمريكي', symbol: '$', ratePerUsd: 1 },
-  SAR: { code: 'SAR', label: 'ريال سعودي', symbol: 'ر.س', ratePerUsd: 3.75 },
-  YER: { code: 'YER', label: 'ريال يمني', symbol: 'ر.ي', ratePerUsd: 530 },
-  EUR: { code: 'EUR', label: 'يورو أوروبي', symbol: '€', ratePerUsd: 0.92 },
+  USD: { code: "USD", label: "دولار أمريكي", symbol: "$", ratePerUsd: 1 },
+  SAR: { code: "SAR", label: "ريال سعودي", symbol: "ر.س", ratePerUsd: 3.75 },
+  YER: { code: "YER", label: "ريال يمني", symbol: "ر.ي", ratePerUsd: 530 },
+  EUR: { code: "EUR", label: "يورو أوروبي", symbol: "€", ratePerUsd: 0.92 },
 };
 
 const DEFAULT_BRIDGE_SETTINGS: BankBridgeSettings = {
-  environment: 'sandbox',
-  providerName: 'بوابة ساري X لمعالجة الطلبات',
-  ownerSettlementAccount: 'SARI_PLATFORM_SETTLEMENT',
-  apiEndpoint: 'https://api.sarix.app/v1/wallet/settlement',
+  environment: "sandbox",
+  providerName: "بوابة ساري X لمعالجة الطلبات",
+  ownerSettlementAccount: "SARI_PLATFORM_SETTLEMENT",
+  apiEndpoint: "https://api.sarix.app/v1/wallet/settlement",
   autoSettleCommission: true,
   isWalletFrozen: false,
 };
 
-const STORAGE_KEY = 'sari_x_internal_wallet_future_v1';
-const LEGACY_STORAGE_KEY = 'sari_x_isolated_wallet_v1';
+const STORAGE_KEY = "sari_x_internal_wallet_future_v1";
+const LEGACY_STORAGE_KEY = "sari_x_isolated_wallet_v1";
 
-// أيقونة "حصالة الزلط القديمة" الكلاسيكية المزخرفة (SVG)
 export const ClassicPiggyBankIcon: React.FC<{ className?: string }> = ({
-  className = 'w-11 h-11',
+  className = "w-11 h-11",
 }) => (
   <svg
     viewBox="0 0 64 64"
@@ -113,23 +112,22 @@ export const ClassicPiggyBankIcon: React.FC<{ className?: string }> = ({
 
 export const ClassicMoneyBoxIcon = ClassicPiggyBankIcon;
 
-// طبقة الربط المستقبلية مع الحساب البنكي / الخادم (جاهزة للتفعيل دون تغيير واجهة المحفظة)
 export async function dispatchWalletEventToFutureBridge(
   bridge: BankBridgeSettings,
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; mode: GatewayEnvironment; message: string }> {
-  if (bridge.environment === 'sandbox' || !bridge.apiEndpoint.trim()) {
+  if (bridge.environment === "sandbox" || !bridge.apiEndpoint.trim()) {
     return {
       ok: true,
-      mode: 'sandbox',
-      message: 'تم التسجيل محلياً بنجاح (وضع التجربة Sandbox جاهز للربط البنكي).',
+      mode: "sandbox",
+      message: "تم التسجيل محلياً بنجاح (وضع التجربة Sandbox جاهز للربط البنكي).",
     };
   }
 
   try {
     const response = await fetch(bridge.apiEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         provider: bridge.providerName,
         ownerAccount: bridge.ownerSettlementAccount,
@@ -140,21 +138,21 @@ export async function dispatchWalletEventToFutureBridge(
     if (!response.ok) {
       return {
         ok: false,
-        mode: 'live',
-        message: `تعذر إتمام الربط المباشر (رمز الاستجابة: ${response.status}).`,
+        mode: "live",
+        message: "تعذر إتمام الربط المباشر (رمز الاستجابة: " + response.status + ").",
       };
     }
 
     return {
       ok: true,
-      mode: 'live',
-      message: 'تم إرسال العملية وتسجيلها عبر بوابة الربط بنجاح.',
+      mode: "live",
+      message: "تم إرسال العملية وتسجيلها عبر بوابة الربط بنجاح.",
     };
   } catch {
     return {
       ok: false,
-      mode: 'live',
-      message: 'تعذر الوصول لنقطة الربط حالياً؛ تم الإبقاء على السجل المحلي بأمان.',
+      mode: "live",
+      message: "تعذر الوصول لنقطة الربط حالياً؛ تم الإبقاء على السجل المحلي بأمان.",
     };
   }
 }
@@ -165,10 +163,10 @@ export const SariInternalWalletModule: React.FC = () => {
   useEffect(() => {
     const syncConfig = () => setOwnerConfig(readOwnerQuickConfig());
     window.addEventListener(OWNER_CONFIG_EVENT, syncConfig);
-    window.addEventListener('storage', syncConfig);
+    window.addEventListener("storage", syncConfig);
     return () => {
       window.removeEventListener(OWNER_CONFIG_EVENT, syncConfig);
-      window.removeEventListener('storage', syncConfig);
+      window.removeEventListener("storage", syncConfig);
     };
   }, []);
 
@@ -181,14 +179,18 @@ export const SariInternalWalletModule: React.FC = () => {
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (typeof parsed.balanceUsd === 'number') {
+        if (typeof parsed.balanceUsd === "number") {
+          const hasRealRecords = Array.isArray(parsed.records) && parsed.records.length > 0;
+          if (!hasRealRecords && parsed.balanceUsd === 180 && !(parsed.ownerCommissionUsd > 0)) {
+            return 0;
+          }
           return Math.max(parsed.balanceUsd, 0);
         }
       }
     } catch {
       // Ignore storage read errors
     }
-    return 180;
+    return 0;
   });
 
   const [ownerCommissionUsd, setOwnerCommissionUsd] = useState<number>(() => {
@@ -196,7 +198,7 @@ export const SariInternalWalletModule: React.FC = () => {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (typeof parsed.ownerCommissionUsd === 'number') {
+        if (typeof parsed.ownerCommissionUsd === "number") {
           return Math.max(parsed.ownerCommissionUsd, 0);
         }
       }
@@ -244,10 +246,10 @@ export const SariInternalWalletModule: React.FC = () => {
     return [];
   });
 
-  const [currency, setCurrency] = useState<WalletCurrency>('USD');
-  const [mode, setMode] = useState<WalletMode>('transfer');
-  const [targetWallet, setTargetWallet] = useState<string>('');
-  const [amountInput, setAmountInput] = useState<string>('');
+  const [currency, setCurrency] = useState<WalletCurrency>("USD");
+  const [mode, setMode] = useState<WalletMode>("transfer");
+  const [targetWallet, setTargetWallet] = useState<string>("");
+  const [amountInput, setAmountInput] = useState<string>("");
   const [rateDraft, setRateDraft] = useState<string>(String(DEFAULT_CURRENCY_RATES.USD.ratePerUsd));
   const [statusBanner, setStatusBanner] = useState<{ text: string; isError?: boolean } | null>(null);
 
@@ -300,13 +302,12 @@ export const SariInternalWalletModule: React.FC = () => {
 
   const numericAmount = Number(amountInput) || 0;
 
-  // حسابات المعاينة: العمولة تُخصم عند التحويل فقط، ولا تُخصم عند الإيداع
   const preview = useMemo(() => {
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       return { gross: 0, fee: 0, net: 0, usdGross: 0, usdFee: 0 };
     }
-    const fee = mode === 'transfer' ? Number((numericAmount * effectiveFeeRate).toFixed(2)) : 0;
-    const net = mode === 'transfer' ? Number((numericAmount - fee).toFixed(2)) : numericAmount;
+    const fee = mode === "transfer" ? Number((numericAmount * effectiveFeeRate).toFixed(2)) : 0;
+    const net = mode === "transfer" ? Number((numericAmount - fee).toFixed(2)) : numericAmount;
     const usdGross = Number((numericAmount / rate).toFixed(2));
     const usdFee = Number((fee / rate).toFixed(2));
     return { gross: numericAmount, fee, net, usdGross, usdFee };
@@ -315,7 +316,7 @@ export const SariInternalWalletModule: React.FC = () => {
   const handleSaveCurrencyRate = () => {
     const parsed = Number(rateDraft);
     if (!Number.isFinite(parsed) || parsed <= 0) {
-      setStatusBanner({ text: 'أدخل سعر صرف صحيح أكبر من الصفر.', isError: true });
+      setStatusBanner({ text: "أدخل سعر صرف صحيح أكبر من الصفر.", isError: true });
       return;
     }
     setRates((prev) => ({
@@ -323,7 +324,7 @@ export const SariInternalWalletModule: React.FC = () => {
       [currency]: { ...prev[currency], ratePerUsd: parsed },
     }));
     setStatusBanner({
-      text: `تم تحديث سعر صرف (${currency}): 1$ = ${parsed} ${activeCurrency.symbol}.`,
+      text: "تم تحديث سعر صرف (" + currency + "): 1$ = " + parsed + " " + activeCurrency.symbol + ".",
     });
   };
 
@@ -334,36 +335,35 @@ export const SariInternalWalletModule: React.FC = () => {
     if (ownerConfig.emergencyFreeze || bridgeSettings.isWalletFrozen) {
       setStatusBanner({
         text: ownerConfig.emergencyFreeze
-          ? 'تم تجميد عمليات المحفظة مؤقتاً عبر قفل الطوارئ الإداري.'
-          : 'المحفظة الداخلية متوقفة مؤقتاً من الإعدادات الأمنية.',
+          ? "تم تجميد عمليات المحفظة مؤقتاً عبر قفل الطوارئ الإداري."
+          : "المحفظة الداخلية متوقفة مؤقتاً من الإعدادات الأمنية.",
         isError: true,
       });
       return;
     }
 
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setStatusBanner({ text: 'يرجى إدخال مبلغ صحيح أكبر من الصفر.', isError: true });
+      setStatusBanner({ text: "يرجى إدخال مبلغ صحيح أكبر من الصفر.", isError: true });
       return;
     }
 
     if (preview.usdGross > effectiveCapUsd) {
       setStatusBanner({
-        text: `المبلغ يعادل (${preview.usdGross}$) وهو يتجاوز سقف المحفظة الداخلية (${effectiveCapUsd}$). الصفقات والبيوعات الكبيرة تتم عبر البنوك.`,
+        text: "المبلغ يعادل (" + preview.usdGross + "$) وهو يتجاوز سقف المحفظة الداخلية (" + effectiveCapUsd + "$). الصفقات والبيوعات الكبيرة تتم عبر البنوك.",
         isError: true,
       });
       return;
     }
 
-    const nowLabel = new Date().toLocaleTimeString('ar-YE', {
-      hour: '2-digit',
-      minute: '2-digit',
+    const nowLabel = new Date().toLocaleTimeString("ar-YE", {
+      hour: "2-digit",
+      minute: "2-digit",
     });
 
-    // 1) الإيداع: بدون خصم عمولة
-    if (mode === 'deposit') {
+    if (mode === "deposit") {
       if (preview.usdGross > remainingCapUsd) {
         setStatusBanner({
-          text: `الإيداع يتجاوز الحد المتبقي من سقف المحفظة (${remainingCapUsd}$).`,
+          text: "الإيداع يتجاوز الحد المتبقي من سقف المحفظة (" + remainingCapUsd + "$).",
           isError: true,
         });
         return;
@@ -371,9 +371,9 @@ export const SariInternalWalletModule: React.FC = () => {
 
       const nextBalanceUsd = Number((balanceUsd + preview.usdGross).toFixed(2));
       const tx: WalletTransactionRecord = {
-        id: `DEP-${Date.now().toString().slice(-6)}`,
-        type: 'deposit',
-        targetOrSource: 'إيداع للمحفظة الداخلية (بدون عمولة)',
+        id: "DEP-" + Date.now().toString().slice(-6),
+        type: "deposit",
+        targetOrSource: "إيداع للمحفظة الداخلية (بدون عمولة)",
         currency,
         grossAmount: preview.gross,
         feeAmount: 0,
@@ -381,28 +381,27 @@ export const SariInternalWalletModule: React.FC = () => {
         usdEquivalent: preview.usdGross,
         rateUsed: rate,
         timestamp: nowLabel,
-        bridgeStatus: bridgeSettings.environment === 'live' ? 'جاهز للربط البنكي' : 'محلي (تجريبي)',
+        bridgeStatus: bridgeSettings.environment === "live" ? "جاهز للربط البنكي" : "محلي (تجريبي)",
       };
 
       setBalanceUsd(nextBalanceUsd);
       setRecords((prev) => [tx, ...prev]);
-      setAmountInput('');
+      setAmountInput("");
       setStatusBanner({
-        text: `تم إيداع ${preview.gross.toLocaleString()} ${activeCurrency.symbol} بالكامل دون أي عمولة.`,
+        text: "تم إيداع " + preview.gross.toLocaleString() + " " + activeCurrency.symbol + " بالكامل دون أي عمولة.",
       });
       return;
     }
 
-    // 2) التحويل: خصم 5% لصالح المالك تلقائياً
     const cleanTarget = targetWallet.trim();
     if (!cleanTarget) {
-      setStatusBanner({ text: 'يرجى إدخال معرف أو رقم المحفظة المستهدفة.', isError: true });
+      setStatusBanner({ text: "يرجى إدخال معرف أو رقم المحفظة المستهدفة.", isError: true });
       return;
     }
 
     if (preview.usdGross > balanceUsd) {
       setStatusBanner({
-        text: 'الرصيد المتاح في المحفظة الداخلية غير كافٍ لإتمام التحويل.',
+        text: "الرصيد المتاح في المحفظة الداخلية غير كافٍ لإتمام التحويل.",
         isError: true,
       });
       return;
@@ -412,8 +411,8 @@ export const SariInternalWalletModule: React.FC = () => {
     const nextCommissionUsd = Number((ownerCommissionUsd + preview.usdFee).toFixed(2));
 
     const tx: WalletTransactionRecord = {
-      id: `TRF-${Date.now().toString().slice(-6)}`,
-      type: 'transfer',
+      id: "TRF-" + Date.now().toString().slice(-6),
+      type: "transfer",
       targetOrSource: cleanTarget,
       currency,
       grossAmount: preview.gross,
@@ -422,14 +421,14 @@ export const SariInternalWalletModule: React.FC = () => {
       usdEquivalent: preview.usdGross,
       rateUsed: rate,
       timestamp: nowLabel,
-      bridgeStatus: bridgeSettings.autoSettleCommission ? 'مرحّل لحساب المالك' : 'محلي (تجريبي)',
+      bridgeStatus: bridgeSettings.autoSettleCommission ? "مرحّل لحساب المالك" : "محلي (تجريبي)",
     };
 
     setBalanceUsd(nextBalanceUsd);
     setOwnerCommissionUsd(nextCommissionUsd);
     setRecords((prev) => [tx, ...prev]);
-    setTargetWallet('');
-    setAmountInput('');
+    setTargetWallet("");
+    setAmountInput("");
 
     const bridgeResult = await dispatchWalletEventToFutureBridge(bridgeSettings, {
       txId: tx.id,
@@ -441,22 +440,21 @@ export const SariInternalWalletModule: React.FC = () => {
     });
 
     setStatusBanner({
-      text: `تم تحويل صافي ${preview.net.toLocaleString()} ${activeCurrency.symbol} إلى (${cleanTarget})، وخصم عمولة المالك ${effectiveFeePercent}% (${preview.fee.toLocaleString()} ${activeCurrency.symbol}) لحساب (${bridgeSettings.ownerSettlementAccount}). ${bridgeResult.message}`,
+      text: "تم تحويل صافي " + preview.net.toLocaleString() + " " + activeCurrency.symbol + " إلى (" + cleanTarget + ")، وخصم عمولة المالك " + effectiveFeePercent + "% (" + preview.fee.toLocaleString() + " " + activeCurrency.symbol + ") لحساب (" + bridgeSettings.ownerSettlementAccount + "). " + bridgeResult.message,
     });
   };
 
-  // ترحيل/تسوية رصيد العمولات المتراكمة إلى حساب المالك
   const handleSettleOwnerCommission = async () => {
     setStatusBanner(null);
     if (ownerConfig.emergencyFreeze || bridgeSettings.isWalletFrozen) {
       setStatusBanner({
-        text: 'لا يمكن ترحيل العمولات أثناء تفعيل قفل الطوارئ الإداري.',
+        text: "لا يمكن ترحيل العمولات أثناء تفعيل قفل الطوارئ الإداري.",
         isError: true,
       });
       return;
     }
     if (ownerCommissionUsd <= 0) {
-      setStatusBanner({ text: 'لا يوجد رصيد عمولات متراكم للترحيل حالياً.', isError: true });
+      setStatusBanner({ text: "لا يوجد رصيد عمولات متراكم للترحيل حالياً.", isError: true });
       return;
     }
 
@@ -464,30 +462,30 @@ export const SariInternalWalletModule: React.FC = () => {
     const settledUsd = ownerCommissionUsd;
 
     const bridgeRes = await dispatchWalletEventToFutureBridge(bridgeSettings, {
-      action: 'settle_owner_commission',
+      action: "settle_owner_commission",
       amountUsd: settledUsd,
       amountCurrency: settledAmountCurrency,
       currency,
     });
 
     const settleRecord: WalletTransactionRecord = {
-      id: `STL-${Date.now().toString().slice(-6)}`,
-      type: 'commission_settlement',
-      targetOrSource: `حساب المالك: ${bridgeSettings.ownerSettlementAccount}`,
+      id: "STL-" + Date.now().toString().slice(-6),
+      type: "commission_settlement",
+      targetOrSource: "حساب المالك: " + bridgeSettings.ownerSettlementAccount,
       currency,
       grossAmount: settledAmountCurrency,
       feeAmount: 0,
       netAmount: settledAmountCurrency,
       usdEquivalent: settledUsd,
       rateUsed: rate,
-      timestamp: new Date().toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' }),
-      bridgeStatus: 'مرحّل لحساب المالك',
+      timestamp: new Date().toLocaleTimeString("ar-YE", { hour: "2-digit", minute: "2-digit" }),
+      bridgeStatus: "مرحّل لحساب المالك",
     };
 
     setOwnerCommissionUsd(0);
     setRecords((prev) => [settleRecord, ...prev]);
     setStatusBanner({
-      text: `تم ترحيل عمولة (${settledAmountCurrency.toLocaleString()} ${activeCurrency.symbol} / $${settledUsd}) إلى حساب المالك (${bridgeSettings.ownerSettlementAccount}). ${bridgeRes.message}`,
+      text: "تم ترحيل عمولة (" + settledAmountCurrency.toLocaleString() + " " + activeCurrency.symbol + " / $" + settledUsd + ") إلى حساب المالك (" + bridgeSettings.ownerSettlementAccount + "). " + bridgeRes.message,
     });
   };
 
@@ -524,7 +522,7 @@ export const SariInternalWalletModule: React.FC = () => {
           </div>
         </div>
         <span className="text-[10px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-1 rounded-full shrink-0 font-bold">
-          {bridgeSettings.environment === 'live' ? 'مفعّلة' : 'محفظة داخلية'}
+          {bridgeSettings.environment === "live" ? "مفعّلة" : "محفظة داخلية"}
         </span>
       </div>
 
@@ -545,16 +543,17 @@ export const SariInternalWalletModule: React.FC = () => {
                 setCurrency(code);
                 setStatusBanner(null);
               }}
-              className={`py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                currency === code ? 'bg-amber-500 text-black' : 'text-zinc-400 hover:text-white'
-              }`}
+              className={
+                "py-1.5 rounded-lg text-xs font-bold transition cursor-pointer " +
+                (currency === code ? "bg-amber-500 text-black" : "text-zinc-400 hover:text-white")
+              }
             >
               {code}
             </button>
           ))}
         </div>
 
-        {currency !== 'USD' && (
+        {currency !== "USD" && (
           <div className="flex items-center gap-2 bg-zinc-900/70 p-2 rounded-lg border border-zinc-800">
             <span className="text-[11px] text-zinc-400 shrink-0">سعر الصرف (1$):</span>
             <input
@@ -576,65 +575,69 @@ export const SariInternalWalletModule: React.FC = () => {
         )}
       </div>
 
-      {/* الرصيد المتاح ومؤشر سقف 500$ + رصيد عمولة المالك (5%) */}
+      {/* الرصيد المتاح ومؤشر سقف 500$ + رصيد عمولة المالك */}
       <div
-        className={`bg-zinc-900/80 p-3.5 rounded-xl border space-y-2.5 transition-colors ${
-          isCriticalBalance
-            ? 'border-rose-500/50'
+        className={
+          "bg-zinc-900/80 p-3.5 rounded-xl border space-y-2.5 transition-colors " +
+          (isCriticalBalance
+            ? "border-rose-500/50"
             : isLowBalance
-            ? 'border-yellow-500/50'
-            : 'border-zinc-800'
-        }`}
+            ? "border-yellow-500/50"
+            : "border-zinc-800")
+        }
       >
         <div className="flex items-baseline justify-between">
           <div>
             <p className="text-[11px] text-zinc-400">رصيد المحفظة ({activeCurrency.label})</p>
             <p
-              className={`text-xl font-bold mt-0.5 font-mono tabular-nums transition-colors ${
-                isCriticalBalance
-                  ? 'text-rose-500'
+              className={
+                "text-xl font-bold mt-0.5 font-mono tabular-nums transition-colors " +
+                (isCriticalBalance
+                  ? "text-rose-500"
                   : isLowBalance
-                  ? 'text-yellow-400'
-                  : 'text-emerald-400'
-              }`}
+                  ? "text-yellow-400"
+                  : "text-emerald-400")
+              }
             >
-              {displayBalance.toLocaleString()}{' '}
+              {displayBalance.toLocaleString()}{" "}
               <span className="text-xs font-sans">{activeCurrency.symbol}</span>
             </p>
           </div>
           <div className="text-left text-[11px]">
             <p className="text-zinc-400">المتبقي من {effectiveCapUsd}$</p>
             <p className="text-amber-300 font-bold font-mono tabular-nums" dir="ltr">
-              ${remainingCapUsd}
+              {"$"}{remainingCapUsd}
             </p>
           </div>
         </div>
 
         {isLowBalance && (
           <p
-            className={`text-[11px] font-bold flex items-center gap-1.5 ${
-              isCriticalBalance ? 'text-rose-400' : 'text-yellow-300'
-            }`}
+            className={
+              "text-[11px] font-bold flex items-center gap-1.5 " +
+              (isCriticalBalance ? "text-rose-400" : "text-yellow-300")
+            }
           >
             <i className="fa-solid fa-triangle-exclamation text-[10px]" />
             <span>
               {isCriticalBalance
-                ? `تنبيه حرج: الرصيد المتاح أقل من 10% من الحد الأقصى للمحفظة ($${Number((effectiveCapUsd * 0.1).toFixed(2))} / ${effectiveCapUsd}$)`
-                : `تنبيه: الرصيد المتاح أقل من 20% من الحد الأقصى للمحفظة ($${Number((effectiveCapUsd * 0.2).toFixed(2))} / ${effectiveCapUsd}$)`}
+                ? "تنبيه حرج: الرصيد المتاح أقل من 10% من الحد الأقصى للمحفظة ($" + Number((effectiveCapUsd * 0.1).toFixed(2)) + " / " + effectiveCapUsd + "$)"
+                : "تنبيه: الرصيد المتاح أقل من 20% من الحد الأقصى للمحفظة ($" + Number((effectiveCapUsd * 0.2).toFixed(2)) + " / " + effectiveCapUsd + "$)"}
             </span>
           </p>
         )}
 
         <div className="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden">
           <div
-            className={`h-full transition-all ${
-              isCriticalBalance
-                ? 'bg-rose-500'
+            className={
+              "h-full transition-all " +
+              (isCriticalBalance
+                ? "bg-rose-500"
                 : isLowBalance
-                ? 'bg-yellow-400'
-                : 'bg-amber-400'
-            }`}
-            style={{ width: `${capProgressPercent}%` }}
+                ? "bg-yellow-400"
+                : "bg-amber-400")
+            }
+            style={{ width: capProgressPercent + "%" }}
           />
         </div>
 
@@ -655,53 +658,56 @@ export const SariInternalWalletModule: React.FC = () => {
         </div>
       </div>
 
-      {/* تبديل الأوضاع: تحويل / إيداع / إعدادات الربط المستقبلية */}
+      {/* تبديل الأوضاع */}
       <div className="grid grid-cols-3 gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800 text-xs">
         <button
           type="button"
           onClick={() => {
-            setMode('transfer');
+            setMode("transfer");
             setStatusBanner(null);
           }}
-          className={`py-2 rounded-lg font-bold transition cursor-pointer ${
-            mode === 'transfer' ? 'bg-amber-500 text-black' : 'text-zinc-400 hover:text-white'
-          }`}
+          className={
+            "py-2 rounded-lg font-bold transition cursor-pointer " +
+            (mode === "transfer" ? "bg-amber-500 text-black" : "text-zinc-400 hover:text-white")
+          }
         >
           تحويل ({effectiveFeePercent}%)
         </button>
         <button
           type="button"
           onClick={() => {
-            setMode('deposit');
+            setMode("deposit");
             setStatusBanner(null);
           }}
-          className={`py-2 rounded-lg font-bold transition cursor-pointer ${
-            mode === 'deposit' ? 'bg-emerald-500 text-black' : 'text-zinc-400 hover:text-white'
-          }`}
+          className={
+            "py-2 rounded-lg font-bold transition cursor-pointer " +
+            (mode === "deposit" ? "bg-emerald-500 text-black" : "text-zinc-400 hover:text-white")
+          }
         >
           إيداع
         </button>
         <button
           type="button"
           onClick={() => {
-            setMode('settings');
+            setMode("settings");
             setStatusBanner(null);
           }}
-          className={`py-2 rounded-lg font-bold transition cursor-pointer ${
-            mode === 'settings' ? 'bg-cyan-500 text-black' : 'text-zinc-400 hover:text-white'
-          }`}
+          className={
+            "py-2 rounded-lg font-bold transition cursor-pointer " +
+            (mode === "settings" ? "bg-cyan-500 text-black" : "text-zinc-400 hover:text-white")
+          }
         >
           الربط والإعدادات
         </button>
       </div>
 
       {/* نموذج التحويل أو الإيداع */}
-      {(mode === 'transfer' || mode === 'deposit') && (
+      {(mode === "transfer" || mode === "deposit") && (
         <form
           onSubmit={handleWalletOperation}
           className="bg-zinc-900/60 p-3.5 rounded-xl border border-zinc-800 space-y-2.5"
         >
-          {mode === 'transfer' && (
+          {mode === "transfer" && (
             <input
               type="text"
               value={targetWallet}
@@ -717,7 +723,7 @@ export const SariInternalWalletModule: React.FC = () => {
             step="any"
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}
-            placeholder={`أدخل المبلغ بـ (${activeCurrency.symbol})`}
+            placeholder={"أدخل المبلغ بـ (" + activeCurrency.symbol + ")"}
             className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:border-amber-400 focus:outline-hidden"
           />
 
@@ -726,10 +732,10 @@ export const SariInternalWalletModule: React.FC = () => {
               <div className="flex justify-between text-zinc-300">
                 <span>المعادل بالدولار:</span>
                 <span className="font-bold text-amber-300 font-mono" dir="ltr">
-                  ${preview.usdGross.toFixed(2)}
+                  {"$"}{preview.usdGross.toFixed(2)}
                 </span>
               </div>
-              {mode === 'transfer' && (
+              {mode === "transfer" && (
                 <>
                   <div className="flex justify-between text-amber-300">
                     <span>عمولة المالك ({effectiveFeePercent}%):</span>
@@ -750,21 +756,22 @@ export const SariInternalWalletModule: React.FC = () => {
 
           <button
             type="submit"
-            className={`w-full font-bold py-2.5 rounded-lg text-xs transition cursor-pointer ${
-              mode === 'transfer'
-                ? 'bg-amber-500 hover:bg-amber-400 text-black'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-black'
-            }`}
+            className={
+              "w-full font-bold py-2.5 rounded-lg text-xs transition cursor-pointer " +
+              (mode === "transfer"
+                ? "bg-amber-500 hover:bg-amber-400 text-black"
+                : "bg-emerald-500 hover:bg-emerald-400 text-black")
+            }
           >
-            {mode === 'transfer'
-              ? `تأكيد التحويل (خصم ${effectiveFeePercent}% عمولة)`
-              : 'تأكيد الإيداع (بدون عمولة)'}
+            {mode === "transfer"
+              ? "تأكيد التحويل (خصم " + effectiveFeePercent + "% عمولة)"
+              : "تأكيد الإيداع (بدون عمولة)"}
           </button>
         </form>
       )}
 
       {/* إعدادات المستقبل والربط البنكي */}
-      {mode === 'settings' && (
+      {mode === "settings" && (
         <div className="bg-zinc-900/60 p-3.5 rounded-xl border border-zinc-800 space-y-2.5 text-xs">
           <div>
             <label className="block text-[11px] text-zinc-400 mb-1">
@@ -818,12 +825,12 @@ export const SariInternalWalletModule: React.FC = () => {
               onClick={() =>
                 setBridgeSettings((prev) => ({
                   ...prev,
-                  environment: prev.environment === 'sandbox' ? 'live' : 'sandbox',
+                  environment: prev.environment === "sandbox" ? "live" : "sandbox",
                 }))
               }
               className="bg-zinc-800 hover:bg-zinc-700 text-cyan-300 py-2 rounded-lg text-[11px] font-bold cursor-pointer"
             >
-              الوضع: {bridgeSettings.environment === 'live' ? 'إطلاق حي (Live)' : 'تجريبي (Sandbox)'}
+              الوضع: {bridgeSettings.environment === "live" ? "إطلاق حي (Live)" : "تجريبي (Sandbox)"}
             </button>
 
             <button
@@ -834,13 +841,14 @@ export const SariInternalWalletModule: React.FC = () => {
                   isWalletFrozen: !prev.isWalletFrozen,
                 }))
               }
-              className={`py-2 rounded-lg text-[11px] font-bold cursor-pointer ${
-                bridgeSettings.isWalletFrozen
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-zinc-800 hover:bg-zinc-700 text-emerald-300'
-              }`}
+              className={
+                "py-2 rounded-lg text-[11px] font-bold cursor-pointer " +
+                (bridgeSettings.isWalletFrozen
+                  ? "bg-rose-600 text-white"
+                  : "bg-zinc-800 hover:bg-zinc-700 text-emerald-300")
+              }
             >
-              {bridgeSettings.isWalletFrozen ? 'المحفظة مجمدة (فتح)' : 'المحفظة نشطة (تجميد)'}
+              {bridgeSettings.isWalletFrozen ? "المحفظة مجمدة (فتح)" : "المحفظة نشطة (تجميد)"}
             </button>
           </div>
         </div>
@@ -848,9 +856,10 @@ export const SariInternalWalletModule: React.FC = () => {
 
       {statusBanner && (
         <p
-          className={`text-xs leading-relaxed font-semibold ${
-            statusBanner.isError ? 'text-rose-400' : 'text-emerald-400'
-          }`}
+          className={
+            "text-xs leading-relaxed font-semibold " +
+            (statusBanner.isError ? "text-rose-400" : "text-emerald-400")
+          }
         >
           {statusBanner.text}
         </p>
@@ -878,17 +887,18 @@ export const SariInternalWalletModule: React.FC = () => {
                   <p className="font-semibold text-white truncate">{rec.targetOrSource}</p>
                   <p className="text-[10px] text-zinc-400 font-mono">
                     {rec.id} • {rec.timestamp} • {rec.bridgeStatus}
-                    {rec.feeAmount > 0 ? ` • عمولة: ${rec.feeAmount}` : ''}
+                    {rec.feeAmount > 0 ? " • عمولة: " + rec.feeAmount : ""}
                   </p>
                 </div>
                 <span
-                  className={`font-mono tabular-nums shrink-0 ${
-                    rec.type === 'transfer'
-                      ? 'text-rose-400 font-bold'
-                      : 'text-emerald-400 font-bold'
-                  }`}
+                  className={
+                    "font-mono tabular-nums shrink-0 " +
+                    (rec.type === "transfer"
+                      ? "text-rose-400 font-bold"
+                      : "text-emerald-400 font-bold")
+                  }
                 >
-                  {rec.type === 'transfer' ? '-' : '+'}
+                  {rec.type === "transfer" ? "-" : "+"}
                   {rec.grossAmount.toLocaleString()} {rates[rec.currency].symbol}
                 </span>
               </div>

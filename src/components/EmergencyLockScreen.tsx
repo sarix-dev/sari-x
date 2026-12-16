@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
 import {
   SariEmergencyState,
   deactivateEmergencyLock,
+  getOwnerPinLockoutRemainingSec,
   normalizeOwnerPin,
   recordSecurityFailure,
-  verifyOwnerPinWithServer,
+  verifyOwnerPinDetailed,
 } from '../utils/emergencySystem.ts';
-
-const PRIVACY_POLICY_URL = 'https://sarix-dev.github.io/sari-x/privacy.html';
+import {
+  PRIVACY_POLICY_URL,
+  openPrivacyPolicy,
+  openWhatsAppChat,
+} from '../utils/externalLinks.ts';
 
 interface EmergencyLockScreenProps {
   emergencyState: SariEmergencyState;
@@ -27,6 +31,15 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
   const [showPin, setShowPin] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lockoutSec, setLockoutSec] = useState<number>(() => getOwnerPinLockoutRemainingSec());
+
+  useEffect(() => {
+    if (lockoutSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockoutSec(getOwnerPinLockoutRemainingSec());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockoutSec]);
 
   const handleVersionTap = () => {
     setTapRevealCount((prev) => {
@@ -41,6 +54,13 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
 
   const handleOwnerRecover = async () => {
     setErrorMsg(null);
+    const remaining = getOwnerPinLockoutRemainingSec();
+    if (remaining > 0) {
+      setLockoutSec(remaining);
+      setErrorMsg(`تم قفل التحقق مؤقتاً لمدة ${remaining} ثانية بسبب تكرار المحاولات الخاطئة.`);
+      return;
+    }
+
     const cleaned = normalizeOwnerPin(pinInput);
     if (!cleaned) {
       setErrorMsg('أدخل رمز المالك لاستعادة التشغيل.');
@@ -49,15 +69,22 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
 
     setIsVerifying(true);
     try {
-      const valid = await verifyOwnerPinWithServer(cleaned);
-      if (valid) {
+      const result = await verifyOwnerPinDetailed(cleaned);
+      if (result.valid) {
         const restored = await deactivateEmergencyLock();
         setPinInput('');
+        setLockoutSec(0);
         setShowRecoveryGate(false);
         onUnlocked(restored);
       } else {
+        setPinInput('');
         recordSecurityFailure('بوابة استعادة الطوارئ', 'محاولة استعادة برمز مالك خاطئ');
-        setErrorMsg('رمز المالك غير صحيح.');
+        if (result.retryAfterSec > 0) {
+          setLockoutSec(result.retryAfterSec);
+          setErrorMsg(`تم قفل التحقق مؤقتاً لمدة ${result.retryAfterSec} ثانية بعد عدة محاولات خاطئة.`);
+        } else {
+          setErrorMsg('رمز المالك غير صحيح.');
+        }
       }
     } finally {
       setIsVerifying(false);
@@ -105,21 +132,29 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
         </div>
 
         <div className="flex flex-col gap-2 text-xs">
-          <a
-            href="https://wa.me/967730344734"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-emerald-400 font-bold flex items-center justify-center gap-2 transition"
+          <button
+            type="button"
+            onClick={() =>
+              openWhatsAppChat(
+                '730344734',
+                'مرحباً فريق دعم ساري X، أحتاج إلى مساعدة بخصوص حالة الطوارئ.'
+              )
+            }
+            className="w-full min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-emerald-400 font-bold flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <i className="fa-brands fa-whatsapp text-sm" />
             <span>التواصل مع الدعم الرسمي</span>
-          </a>
+          </button>
 
           <a
             href={PRIVACY_POLICY_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[44px] rounded-xl bg-neutral-900/60 hover:bg-neutral-900 border border-neutral-800 text-cyan-400 font-bold flex items-center justify-center gap-2 transition"
+            onClick={(e) => {
+              e.preventDefault();
+              openPrivacyPolicy(PRIVACY_POLICY_URL);
+            }}
+            className="w-full min-h-[44px] rounded-xl bg-neutral-900/60 hover:bg-neutral-900 border border-neutral-800 text-cyan-400 font-bold flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <i className="fa-solid fa-shield-halved text-xs" />
             <span>سياسة الخصوصية وإخلاء المسؤولية</span>
@@ -147,16 +182,17 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
                   <input
-                    type="text"
+                    type={showPin ? 'text' : 'password'}
                     inputMode="numeric"
                     name="sari_emergency_owner_pin"
-                    autoComplete="off"
+                    autoComplete="new-password"
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
                     data-lpignore="true"
                     data-1p-ignore="true"
                     data-form-type="other"
+                    disabled={lockoutSec > 0}
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -166,9 +202,7 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
                       }
                     }}
                     placeholder="أدخل رمز المالك السري..."
-                    className={`flex-1 min-h-[44px] bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-sm text-white text-center font-mono tracking-widest focus:border-amber-400 focus:outline-hidden ${
-                      showPin ? '' : 'sari-pin-masked'
-                    }`}
+                    className="flex-1 min-h-[44px] bg-neutral-900 border border-neutral-700 disabled:opacity-50 rounded-xl px-3 py-2 text-sm text-white text-center font-mono tracking-widest focus:border-amber-400 focus:outline-hidden"
                   />
                   <button
                     type="button"
@@ -182,11 +216,13 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
 
                 <button
                   type="button"
-                  disabled={isVerifying}
+                  disabled={isVerifying || lockoutSec > 0}
                   onClick={handleOwnerRecover}
                   className="w-full min-h-[44px] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-black font-black text-xs rounded-xl cursor-pointer transition"
                 >
-                  {isVerifying
+                  {lockoutSec > 0
+                    ? `مقفل مؤقتاً (${lockoutSec} ثانية)`
+                    : isVerifying
                     ? 'جارِ التحقق...'
                     : 'إلغاء وضع الطوارئ وتشغيل التطبيق'}
                 </button>
@@ -206,8 +242,7 @@ export const EmergencyLockScreen: React.FC<EmergencyLockScreenProps> = ({
           onClick={handleVersionTap}
           className="w-full pt-2 text-[11px] text-neutral-600 hover:text-neutral-500 font-mono cursor-default select-none"
         >
-          Sari X Maintenance Shield · v3.0.2026
-          {tapRevealCount > 0 && tapRevealCount < 5 ? ` (${5 - tapRevealCount})` : ''}
+          Sari X Maintenance Shield · v3.0
         </button>
       </div>
     </div>

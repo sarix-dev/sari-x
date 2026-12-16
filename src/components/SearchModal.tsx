@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { VideoPost } from '../types.ts';
-import { SariXBrandEmblem } from './SariXBrandEmblem.tsx';
-import { aiService } from '../services/aiService.ts';
+import React, { useState, useEffect } from "react";
+import { VideoPost } from "../types.ts";
+import { SariXBrandEmblem } from "./SariXBrandEmblem.tsx";
+import { aiService } from "../services/aiService.ts";
+import { isSecretOwnerCommand } from "../utils/emergencySystem.ts";
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -16,25 +17,45 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   videos,
   onSelectVideo,
 }) => {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [searchHistory, setSearchHistory] = useState<string[]>([
-    'استوديو التصوير 4K',
-    'تقنيات الذكاء الاصطناعي',
-    'ساعات وإكسسوارات عصرية',
-    'عطور شرقية وعود أصيل',
+    "استوديو التصوير 4K",
+    "تقنيات الذكاء الاصطناعي",
+    "ساعات وإكسسوارات عصرية",
+    "عطور شرقية وعود أصيل",
   ]);
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
 
   useEffect(() => {
-    // Generate AI Query Predictions dynamically based on history and active query
     const predictions = aiService.predictSearchQueries(searchHistory, query);
     setAiSuggestions(predictions);
   }, [query, searchHistory]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onHardwareBack = (e: Event) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("sari:hardware-back", onHardwareBack, true);
+    return () => window.removeEventListener("sari:hardware-back", onHardwareBack, true);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const triggerSecretOwnerGate = () => {
+    setQuery("");
+    onClose();
+    window.dispatchEvent(new CustomEvent("sari:open-secret-owner-gate"));
+  };
 
   const handleSearchExecute = (q: string) => {
     if (!q.trim()) return;
+    if (isSecretOwnerCommand(q)) {
+      triggerSecretOwnerGate();
+      return;
+    }
     setQuery(q);
     if (!searchHistory.includes(q.trim())) {
       setSearchHistory((prev) => [q.trim(), ...prev.slice(0, 9)]);
@@ -51,12 +72,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   };
 
   const trendingTags = [
-    '#ساري_X',
-    '#السوق_المفتوح',
-    '#العلوم_والتقنية',
-    '#إكسسوارات',
-    '#قصص_وروايات',
-    '#طاقة_شمسية',
+    "#ساري_X",
+    "#السوق_المفتوح",
+    "#العلوم_والتقنية",
+    "#إكسسوارات",
+    "#قصص_وروايات",
+    "#طاقة_شمسية",
   ];
 
   const filteredVideos = videos.filter((v) => {
@@ -67,7 +88,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       v.creator.name.toLowerCase().includes(q) ||
       v.creator.handle.toLowerCase().includes(q) ||
       v.carSpecs.model.toLowerCase().includes(q) ||
-      v.tags.some((t) => t.toLowerCase().includes(q.replace('#', '')))
+      v.tags.some((t) => t.toLowerCase().includes(q.replace("#", "")))
     );
   });
 
@@ -84,17 +105,24 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               enterKeyHint="search"
               autoComplete="off"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (isSecretOwnerCommand(next)) {
+                  triggerSecretOwnerGate();
+                  return;
+                }
+                setQuery(next);
+              }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
-                if (e.key === 'Enter') handleSearchExecute(query);
+                if (e.key === "Enter") handleSearchExecute(query);
               }}
               placeholder="ابحث عن منتج، فيديو، مبدع، أو قسم..."
               className="w-full bg-neutral-950 text-white placeholder-neutral-500 text-xs rounded-full pr-9 pl-8 py-2.5 border border-neutral-800 focus:outline-hidden focus:border-cyan-500 transition-colors"
             />
             {query && (
               <button
-                onClick={() => setQuery('')}
+                onClick={() => setQuery("")}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 text-xs hover:text-white"
               >
                 ✕
@@ -130,7 +158,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               {aiSuggestions.map((suggestion, idx) => (
                 <button
                   key={idx}
-                  onClick={() => handleSearchExecute(suggestion.replace('#', ''))}
+                  onClick={() => handleSearchExecute(suggestion.replace("#", ""))}
                   className="w-full text-right p-2 rounded-xl bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-800/80 text-xs text-neutral-200 hover:text-cyan-400 flex items-center justify-between transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2 truncate">
@@ -143,7 +171,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             </div>
           </div>
 
-          {/* SEARCH HISTORY (سجل الاستعلامات) */}
+          {/* SEARCH HISTORY */}
           {searchHistory.length > 0 && !query && (
             <div className="p-3 bg-neutral-950/60 rounded-2xl border border-neutral-800/80">
               <div className="flex items-center justify-between mb-2">
@@ -189,7 +217,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 {trendingTags.map((tag) => (
                   <button
                     key={tag}
-                    onClick={() => handleSearchExecute(tag.replace('#', ''))}
+                    onClick={() => handleSearchExecute(tag.replace("#", ""))}
                     className="text-[11px] bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 rounded-lg px-2.5 py-1 transition-colors cursor-pointer"
                   >
                     {tag}

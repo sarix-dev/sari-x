@@ -1681,27 +1681,17 @@ export const VideoPlayerCard: React.FC<VideoPlayerCardProps> = ({
       )}
 
       {/* Dedicated Media & Overlays Stage (Separated cleanly below Top Navigation Bar & HUD Strip) */}
-      <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-neutral-950 pt-3">
+      <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-neutral-950">
       {/* Visual background (car reel photo/stream or recorded video) */}
-      <div className="absolute inset-0 top-3 bg-neutral-950 pointer-events-none flex items-center justify-center">
+      <div className="absolute inset-0 w-full h-full bg-neutral-950 pointer-events-none flex items-center justify-center">
         {(() => {
           const baseFilter =
             video.filterStyle && video.filterStyle !== 'none' ? video.filterStyle : '';
           const combinedFilter = baseFilter || undefined;
 
           if (!video.mediaUrl) return null;
-          const mediaSizeClass =
-            video.aspectRatio === '16:9'
-              ? 'w-full aspect-video object-cover'
-              : video.aspectRatio === '1:1'
-              ? 'w-full aspect-square object-cover'
-              : 'w-full h-full object-cover object-center';
-          const videoSizeClass =
-            video.aspectRatio === '16:9'
-              ? 'w-full aspect-video object-contain'
-              : video.aspectRatio === '1:1'
-              ? 'w-full aspect-square object-cover'
-              : 'w-full h-full object-contain';
+          const mediaSizeClass = "w-full h-full object-cover object-center";
+          const videoSizeClass = "w-full h-full object-cover object-center";
           return isVideoMediaUrl(video.mediaUrl, video.mediaType) ? (
             useSmartCoverFallback ? (
               <img

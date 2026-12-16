@@ -141,7 +141,37 @@ export const FinancialAnalyticsTab: React.FC<FinancialAnalyticsTabProps> = ({
   const [seriesView, setSeriesView] = useState<SeriesViewKey>('combined');
 
   const analyticsData = useMemo(() => {
-    const scaleFactor = Math.max(0.65, monthSar / 26400);
+    const hasActivity = totalSar > 0 || monthSar > 0;
+    const scaleFactor = hasActivity ? Math.max(0.1, monthSar / 26400) : 0;
+
+    if (!hasActivity) {
+      const emptyLabels =
+        timeRange === '7d'
+          ? ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+          : timeRange === '30d'
+          ? ['الأسبوع 1', 'الأسبوع 2', 'الأسبوع 3', 'الأسبوع 4']
+          : ['يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر'];
+      const series: TimelineDataPoint[] = emptyLabels.map((period) => ({
+        period,
+        revenueSar: 0,
+        engagementK: 0,
+        viewsK: 0,
+        growthPct: 0,
+      }));
+      const sources: SourceBreakdownPoint[] = [
+        { source: 'هدايا البث', currentSar: 0, previousSar: 0 },
+        { source: 'المشاهدات', currentSar: 0, previousSar: 0 },
+        { source: 'الرعايات', currentSar: 0, previousSar: 0 },
+      ];
+      return {
+        series,
+        totalPeriodRevenue: 0,
+        totalEngagementK: 0,
+        avgRevenue: 0,
+        growthHeadline: '0%',
+        sources,
+      };
+    }
 
     if (timeRange === '7d') {
       const series: TimelineDataPoint[] = [
@@ -199,7 +229,7 @@ export const FinancialAnalyticsTab: React.FC<FinancialAnalyticsTabProps> = ({
       { source: 'الرعايات', currentSar: Math.round(totalPeriodRevenue * 0.28), previousSar: Math.round(totalPeriodRevenue * 0.17) },
     ];
     return { series, totalPeriodRevenue, totalEngagementK, avgRevenue, growthHeadline: '+37.8%', sources };
-  }, [monthSar, timeRange]);
+  }, [totalSar, monthSar, timeRange]);
 
   return (
     <div className="space-y-3.5 animate-in fade-in text-right">
