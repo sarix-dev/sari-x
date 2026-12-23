@@ -562,6 +562,7 @@ export default function App() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialScreen, setSettingsInitialScreen] = useState<string | null>(null);
   const [isMonetizationOpen, setIsMonetizationOpen] = useState(false);
   const [isLiveStreamOpen, setIsLiveStreamOpen] = useState(false);
   const [isSponsorsPortalOpen, setIsSponsorsPortalOpen] = useState(false);
@@ -1224,6 +1225,18 @@ export default function App() {
   }, []);
 
   // Keyboard controls (strictly disabled while typing in any field or when any overlay/tab is open)
+  useEffect(() => {
+    const onOpenSecretOwnerGate = () => {
+      if (emergencyState.isEmergencyLocked || !authSession) return;
+      setSettingsInitialScreen("owner_quick_panel");
+      setIsSettingsOpen(true);
+    };
+    window.addEventListener("sari:open-secret-owner-gate", onOpenSecretOwnerGate);
+    return () => {
+      window.removeEventListener("sari:open-secret-owner-gate", onOpenSecretOwnerGate);
+    };
+  }, [emergencyState.isEmergencyLocked, authSession]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -2085,6 +2098,8 @@ export default function App() {
             setIsAuthModalOpen(true);
           }}
           userProfile={currentUserProfile}
+          initialScreen={settingsInitialScreen}
+          onClearInitialScreen={() => setSettingsInitialScreen(null)}
           authSession={authSession}
           onUpdateProfile={handleUpdateUserProfile}
           videos={videos}
