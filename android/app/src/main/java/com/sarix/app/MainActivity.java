@@ -48,6 +48,9 @@ public class MainActivity extends BridgeActivity {
                         return false;
                     }
                     Uri uri = request != null ? request.getUrl() : null;
+                if (uri != null && "sarix-dev.github.io".equalsIgnoreCase(uri.getHost())) {
+                    return false;
+                }
                     if (handleExternalNavigation(uri)) {
                         return true;
                     }
