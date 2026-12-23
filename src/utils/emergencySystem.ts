@@ -181,8 +181,12 @@ export function resetOwnerPinCooldown(): void {
 }
 
 export function isSecretOwnerCommand(rawQuery: string): boolean {
-  const cleaned = (rawQuery || "").trim().toLowerCase();
-  return cleaned === SECRET_OWNER_SEARCH_CODE;
+  const cleaned = (rawQuery || "")
+    .replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .replace(/[＃]/g, "#")
+    .replace(/[–—−]/g, "-")
+    .toLowerCase();
+  return cleaned === SECRET_OWNER_SEARCH_CODE || cleaned === "sx-owner#";
 }
 
 export function verifyOwnerPinLocally(inputPin: string): boolean {

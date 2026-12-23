@@ -44,6 +44,9 @@ public class MainActivity extends BridgeActivity {
             this.bridge.setWebViewClient(new BridgeWebViewClient(this.bridge) {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (request != null && !request.isForMainFrame()) {
+                        return false;
+                    }
                     Uri uri = request != null ? request.getUrl() : null;
                     if (handleExternalNavigation(uri)) {
                         return true;
@@ -55,6 +58,9 @@ public class MainActivity extends BridgeActivity {
                 @SuppressWarnings("deprecation")
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
                     Uri uri = url != null ? Uri.parse(url) : null;
+                    if (uri != null && "sarix-dev.github.io".equalsIgnoreCase(uri.getHost())) {
+                        return false;
+                    }
                     if (handleExternalNavigation(uri)) {
                         return true;
                     }

@@ -114,8 +114,16 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 setQuery(next);
               }}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                if (e.key === "Enter") handleSearchExecute(query);
+                if (e.key === "Enter") {
+                  const val = e.currentTarget.value || query;
+                  if (isSecretOwnerCommand(val)) {
+                    e.preventDefault();
+                    triggerSecretOwnerGate();
+                    return;
+                  }
+                  if (e.nativeEvent.isComposing) return;
+                  handleSearchExecute(val);
+                }
               }}
               placeholder="ابحث عن منتج، فيديو، مبدع، أو قسم..."
               className="w-full bg-neutral-950 text-white placeholder-neutral-500 text-xs rounded-full pr-9 pl-8 py-2.5 border border-neutral-800 focus:outline-hidden focus:border-cyan-500 transition-colors"

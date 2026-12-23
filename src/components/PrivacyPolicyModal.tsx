@@ -91,12 +91,20 @@ export const PrivacyPolicyModal: React.FC = () => {
 
         {/* Content */}
         {viewMode === 'live' ? (
-          <div className="relative flex-1 bg-white">
+          <div className="relative flex-1 bg-neutral-950">
             {!iframeLoaded && (
-              <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center gap-2 text-xs text-neutral-400 p-4 text-center">
-                <i className="fa-solid fa-spinner fa-spin text-cyan-400 text-lg" />
-                <span>جاري تحميل الوثيقة الرسمية لسياسة الخصوصية...</span>
+              <div className="absolute inset-0 bg-neutral-950 flex flex-col items-center justify-center gap-3 text-xs text-neutral-300 p-5 text-center z-10">
+                <i className="fa-solid fa-shield-halved text-cyan-400 text-2xl" />
+                <span className="font-bold text-white">جاري تحميل الوثيقة الرسمية لسياسة الخصوصية...</span>
+                <span className="text-[11px] text-neutral-400 max-w-xs leading-relaxed">إذا لم تظهر الصفحة داخل النافذة، يمكنك عرض الملخص الداخلي فوراً أو فتحها في المتصفح.</span>
+                <div className="flex items-center gap-2 pt-1">
+                  <button type="button" onClick={() => setViewMode("summary")} className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white font-bold text-xs cursor-pointer">عرض الملخص</button>
+                  <button type="button" onClick={() => openExternalUrlSafe(targetUrl)} className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs cursor-pointer">متصفح</button>
+                </div>
               </div>
+            )}
+            <iframe src={targetUrl} title="سياسة الخصوصية وإخلاء المسؤولية — ساري X" onLoad={() => setIframeLoaded(true)} onError={() => setViewMode("summary")} className="w-full h-full border-0 bg-white" />
+          </div>
             )}
             <iframe
               src={targetUrl}
